@@ -1,0 +1,21 @@
+.DS_Store
+.idea/
+.hbuilderx/
+.local/
+node_modules/
+unpackage/
+dist/
+*.log
+
+# Local signing and private configuration
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.p8
+*.cer
+*.keystore
+*.jks
+key.properties
+signing.properties
+private.config.json
+harmony-configs/build-profile.json5

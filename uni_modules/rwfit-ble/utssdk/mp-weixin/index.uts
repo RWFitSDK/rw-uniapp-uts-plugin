@@ -1,0 +1,255 @@
+import { RingSdk, getSDKVersion } from './sdk/rw-ble-sdk.esm.js'
+import type {
+  BleDevice, ConnectStateEvent, FirmwareInfo, FunctionListResult, FunctionMenu,
+  Initialize, GetSdkVersion, GetPluginVersion, StartScan, StopScan, Connect,
+  Disconnect, IosSetBindedStatus, Reconnect, IsConnected, GetPower,
+  GetFirmwareVersion, SetUserInfo, SetTimeFormat, GetFunctionList,
+  SetRingBtName, OnScanResult, OffScanResult, OnScanFinish, OffScanFinish,
+  OnConnectState, OffConnectState, OnFunctionMenu, OffFunctionMenu, VoidOptions,
+  StringResultOptions, BooleanResultOptions, NumberResultOptions,
+  FirmwareResultOptions, FunctionListResultOptions, RwfitFail
+} from '../interface.uts'
+import { RwfitFailImpl } from './unierror.uts'
+
+const PLUGIN_VERSION = '0.1.0'
+let initialized = false
+let connected = false
+let client: RingSdk | null = null
+let scanSession: any | null = null
+let currentDevice: BleDevice | null = null
+let connectionUnsubscribe: (() => void) | null = null
+let scanResultListener: ((device: BleDevice) => void) | null = null
+let scanFinishListener: (() => void) | null = null
+let connectStateListener: ((event: ConnectStateEvent) => void) | null = null
+let functionMenuListener: ((menu: FunctionMenu) => void) | null = null
+
+function succeed(successCallback?: () => void, completeCallback?: (result: any | null) => void): void {
+  successCallback?.(); completeCallback?.(null)
+}
+
+function sdkError(value: any, message: string): RwfitFailImpl {
+  const nativeCode = typeof value?.errCode === 'number' ? value.errCode : undefined
+  return new RwfitFailImpl(9201099, `${message}: ${value?.message ?? value?.errMsg ?? value ?? ''}`, nativeCode)
+}
+
+function failOptions(failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any | null) => void) | null, value: any, message: string): void {
+  const error = sdkError(value, message); failCallback?.(error); completeCallback?.(error)
+}
+
+function fromScan(device: any): BleDevice {
+  return {
+    name: device.name ?? device.localName ?? '',
+    mac: device.macAddress ?? '',
+    rssi: device.RSSI ?? 0,
+    uuid: device.deviceId,
+    deviceId: device.deviceId
+  } as BleDevice
+}
+
+function menuMap(menu: any): UTSJSONObject {
+  return {
+    isPushMsgEnableSwitch: menu.pushMsgEnableSwitch ?? false,
+    pushMsgSwitchValue: menu.pushMsgSwitchValue ?? 0,
+    pushMsgSwitchValue2: menu.pushMsgSwitchValue2 ?? 0,
+    activityDataInterval: menu.activityDataInterval > 0 ? menu.activityDataInterval : 60,
+    isAlarm: menu.alarm ?? false,
+    isBrightScreenSleepTime: menu.brightScreenSleepTime ?? false,
+    isBrightScreenTime: menu.brightScreenTime ?? false,
+    isSupportWorkout: menu.newSport ?? menu.workout ?? false,
+    isRememberSwitch: menu.rememberSwitch ?? false,
+    isSupportHrReminder: menu.supportHrReminder ?? false,
+    isSupportBoReminder: menu.supportBoReminder ?? false,
+    isSupportMotoVibrationLevel: menu.supportMotoVibrationLevel ?? false,
+    isSupportAlarmVibrationDuration: menu.supportAlarmVibrationDuration ?? false,
+    isSupportVibrationInterval: menu.supportVibrationInterval ?? false,
+    isStep: menu.step ?? false,
+    isSleep: menu.sleep ?? false,
+    isHr: menu.hr ?? false,
+    isBloodOxy: menu.bloodOxy ?? false,
+    isBloodPress: menu.bloodPress ?? false,
+    isBloodSugar: menu.bloodSugar ?? false,
+    isHrv: menu.hrv ?? false,
+    isPressure: menu.pressure ?? false,
+    isMuslimCountData: menu.muslimCountData ?? false,
+    isBodyTemp: menu.temperature ?? false,
+    isSupportMuslimTimeDisplayMode: menu.supportMuslimTimeDisplayMode ?? false,
+    isSupportSensorRawPPG: menu.supportSensorRawPPG ?? false,
+    isSupportPPGMonitoring: menu.supportPPGMonitoring ?? false,
+    isSupportTemperatureMonitoring: menu.supportTemperatureMonitoring ?? false,
+    isSupportCountReminder: menu.supportCountReminder ?? false,
+    isSupportSensorRawACC: menu.supportSensorRawACC ?? false,
+    isSupportSensorRawPPGRed: menu.supportSensorRawPPGRed ?? false,
+    isSupportSensorRawIR: menu.supportSensorRawIR ?? false,
+    isSupportSensorRawSleep: menu.supportSensorRawSleep ?? false,
+    isSupportFallDetect: menu.supportFallDetect ?? false,
+    isSupportRecording: menu.supportRecording ?? false,
+    isFindDevice: menu.findDevice ?? false,
+    isTakePhoto: menu.takePhoto ?? false,
+    isLedLight: menu.ledLight ?? false,
+    isWearDirection: menu.wearDir ?? false,
+    isVideoHid: menu.videoHid ?? false,
+    isVideoHidBook: menu.videoHidBook ?? false,
+    isVideoHidMusic: menu.videoHidMusic ?? false,
+    isRaiseBrightScreen: menu.raiseBrightScreen ?? false,
+    isPowerOff: menu.powerOff ?? false,
+    isFactoryReset: menu.recovery ?? false,
+    isPushMessage: menu.msgNotification ?? false
+  } as UTSJSONObject
+}
+
+function emitState(state: 'connecting' | 'connected' | 'disconnected' | 'failed', reason?: string): void {
+  connectStateListener?.({
+    state, name: currentDevice?.name, mac: currentDevice?.mac,
+    uuid: currentDevice?.uuid, reason
+  } as ConnectStateEvent)
+}
+
+function connectDevice(device: BleDevice, successCallback?: () => void, failCallback?: (error: RwfitFail) => void, completeCallback?: (result: any | null) => void): void {
+  const deviceId = device.deviceId ?? device.uuid
+  if (deviceId == null || deviceId.length === 0) {
+    const error = new RwfitFailImpl(9201004, 'deviceId/uuid is required on WeChat Mini Program', null)
+    failCallback?.(error); completeCallback?.(error); return
+  }
+  currentDevice = device
+  emitState('connecting')
+  RingSdk.connect(deviceId, {
+    onStage: (stage: string) => {
+      if (stage === 'connecting') emitState('connecting')
+    }
+  }).then((sdk: RingSdk) => {
+    connectionUnsubscribe?.()
+    client = sdk; connected = true
+    connectionUnsubscribe = sdk.onConnectionStateChange(state => {
+      connected = state.connected
+      emitState(state.connected ? 'connected' : 'disconnected')
+    })
+    emitState('connected')
+    const raw = menuMap(sdk.supportMenu ?? {})
+    functionMenuListener?.({ name: device.name, mac: device.mac, uuid: device.uuid ?? deviceId, raw } as FunctionMenu)
+    succeed(successCallback, completeCallback)
+  }).catch(error => {
+    connected = false; emitState('failed', error?.message ?? error?.errMsg ?? 'unknown')
+    failOptions(failCallback, completeCallback, error, 'connect failed')
+  })
+}
+
+export const initialize: Initialize = function(options: VoidOptions): void {
+  initialized = true; succeed(options.success, options.complete)
+}
+
+export const getSdkVersion: GetSdkVersion = function(options: StringResultOptions): void {
+  const result = getSDKVersion(); options.success?.(result); options.complete?.(result)
+}
+
+export const getPluginVersion: GetPluginVersion = function(options: StringResultOptions): void {
+  const result = `${PLUGIN_VERSION}_${getSDKVersion()}`
+  options.success?.(result); options.complete?.(result)
+}
+
+export const startScan: StartScan = function(options: VoidOptions): void {
+  if (!initialized) {
+    const error = new RwfitFailImpl(9201001, null, null); options.fail?.(error); options.complete?.(error); return
+  }
+  RingSdk.startScan({
+    timeoutMs: 10000,
+    onDevices: devices => devices.forEach(device => scanResultListener?.(fromScan(device)))
+  }).then(session => {
+    scanSession = session
+    session.finished.then(() => {
+      scanSession = null; scanFinishListener?.()
+    }).catch(error => console.error(`RWFIT scan finish: ${error}`))
+    succeed(options.success, options.complete)
+  }).catch(error => failOptions(options.fail, options.complete, error, 'scan failed'))
+}
+
+export const stopScan: StopScan = function(options: VoidOptions): void {
+  if (scanSession == null) { succeed(options.success, options.complete); return }
+  scanSession.stop().then(() => {
+    scanSession = null; succeed(options.success, options.complete)
+  }).catch(error => failOptions(options.fail, options.complete, error, 'stopScan failed'))
+}
+
+export const connect: Connect = function(options): void { connectDevice(options.device, options.success, options.fail, options.complete) }
+
+export const reconnect: Reconnect = function(options): void {
+  if (options.device == null) {
+    const error = new RwfitFailImpl(9201004, 'device is required on WeChat Mini Program', null)
+    options.fail?.(error); options.complete?.(error); return
+  }
+  connectDevice(options.device!, options.success, options.fail, options.complete)
+}
+
+export const disconnect: Disconnect = function(options: VoidOptions): void {
+  if (client == null) { connected = false; succeed(options.success, options.complete); return }
+  client!.disconnect('app request').then(() => {
+    connectionUnsubscribe?.(); connectionUnsubscribe = null
+    client = null; connected = false; emitState('disconnected'); succeed(options.success, options.complete)
+  }).catch(error => failOptions(options.fail, options.complete, error, 'disconnect failed'))
+}
+
+export const iosSetBindedStatus: IosSetBindedStatus = function(options): void { succeed(options.success, options.complete) }
+
+export const isConnected: IsConnected = function(options: BooleanResultOptions): void {
+  options.success?.(connected); options.complete?.(connected)
+}
+
+export const getPower: GetPower = function(options: NumberResultOptions): void {
+  if (client == null) {
+    const error = new RwfitFailImpl(9201005, null, null); options.fail?.(error); options.complete?.(error); return
+  }
+  client!.readPower().then(info => {
+    options.success?.(info.level); options.complete?.(info.level)
+  }).catch(error => {
+    const result = sdkError(error, 'getPower failed'); options.fail?.(result); options.complete?.(result)
+  })
+}
+
+export const getFirmwareVersion: GetFirmwareVersion = function(options: FirmwareResultOptions): void {
+  if (client == null) {
+    const error = new RwfitFailImpl(9201005, null, null); options.fail?.(error); options.complete?.(error); return
+  }
+  client!.readFirmwareVersion().then(info => {
+    const result = {
+      deviceClazz: info?.deviceModel ?? '',
+      deviceNo: info?.version ?? '',
+      uiVersion: info?.uiVersion ?? ''
+    } as FirmwareInfo
+    options.success?.(result); options.complete?.(result)
+  }).catch(error => {
+    const result = sdkError(error, 'getFirmwareVersion failed'); options.fail?.(result); options.complete?.(result)
+  })
+}
+
+export const setUserInfo: SetUserInfo = function(options): void {
+  if (client == null) { const error = new RwfitFailImpl(9201005, null, null); options.fail?.(error); options.complete?.(error); return }
+  client!.setUserProfile({ measureUnit: 0, ...options.info }).then(() => succeed(options.success, options.complete)).catch(error => failOptions(options.fail, options.complete, error, 'setUserInfo failed'))
+}
+
+export const setTimeFormat: SetTimeFormat = function(options): void {
+  if (client == null) { const error = new RwfitFailImpl(9201005, null, null); options.fail?.(error); options.complete?.(error); return }
+  client!.setHourSystem(options.format).then(() => succeed(options.success, options.complete)).catch(error => failOptions(options.fail, options.complete, error, 'setTimeFormat failed'))
+}
+
+export const getFunctionList: GetFunctionList = function(options: FunctionListResultOptions): void {
+  if (client == null) { const error = new RwfitFailImpl(9201005, null, null); options.fail?.(error); options.complete?.(error); return }
+  client!.readFunctionList().then(menu => {
+    const result = { code: 0, msg: 'success', supportMenu: menuMap(menu ?? {}) } as FunctionListResult
+    options.success?.(result); options.complete?.(result)
+  }).catch(error => {
+    const result = sdkError(error, 'getFunctionList failed'); options.fail?.(result); options.complete?.(result)
+  })
+}
+
+export const setRingBtName: SetRingBtName = function(options): void {
+  if (client == null) { const error = new RwfitFailImpl(9201005, null, null); options.fail?.(error); options.complete?.(error); return }
+  client!.setRingName(options.name).then(() => succeed(options.success, options.complete)).catch(error => failOptions(options.fail, options.complete, error, 'setRingBtName failed'))
+}
+
+export function onScanResult(callback: (device: BleDevice) => void): void { scanResultListener = callback }
+export function offScanResult(): void { scanResultListener = null }
+export function onScanFinish(callback: () => void): void { scanFinishListener = callback }
+export function offScanFinish(): void { scanFinishListener = null }
+export function onConnectState(callback: (event: ConnectStateEvent) => void): void { connectStateListener = callback }
+export function offConnectState(): void { connectStateListener = null }
+export function onFunctionMenu(callback: (menu: FunctionMenu) => void): void { functionMenuListener = callback }
+export function offFunctionMenu(): void { functionMenuListener = null }

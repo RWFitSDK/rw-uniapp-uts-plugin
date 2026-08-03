@@ -1,0 +1,156 @@
+import type {
+  BleDevice, ConnectStateEvent, FirmwareInfo, FunctionListResult, FunctionMenu,
+  Initialize, GetSdkVersion, GetPluginVersion, StartScan, StopScan, Connect,
+  Disconnect, IosSetBindedStatus, Reconnect, IsConnected, GetPower,
+  GetFirmwareVersion, SetUserInfo, SetTimeFormat, GetFunctionList,
+  SetRingBtName, OnScanResult, OffScanResult, OnScanFinish, OffScanFinish,
+  OnConnectState, OffConnectState, OnFunctionMenu, OffFunctionMenu, VoidOptions,
+  StringResultOptions, BooleanResultOptions, NumberResultOptions,
+  FirmwareResultOptions, FunctionListResultOptions, RwfitFail
+} from '../interface.uts'
+import { RwfitFailImpl } from '../unierror.uts'
+
+const PLUGIN_VERSION = '0.1.0'
+const bridge = RwfitIosNativeBridge.shared
+let initialized = false
+let scanResultListener: ((device: BleDevice) => void) | null = null
+let scanFinishListener: (() => void) | null = null
+let connectStateListener: ((event: ConnectStateEvent) => void) | null = null
+let functionMenuListener: ((menu: FunctionMenu) => void) | null = null
+
+function succeed(successCallback?: () => void, completeCallback?: (result: any | null) => void): void {
+  successCallback?.(); completeCallback?.(null)
+}
+
+function fail(failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any | null) => void) | null, code: number, message: string): void {
+  const error = new RwfitFailImpl(9201099, message, code)
+  failCallback?.(error); completeCallback?.(error)
+}
+
+function parseObject(json: string): UTSJSONObject {
+  try { return JSON.parse(json) as UTSJSONObject }
+  catch (_error) { return {} as UTSJSONObject }
+}
+
+function bindNativeEvents(): void {
+  bridge.setScanResultListener((name: string, mac: string, rssi: number, uuid: string): void => {
+    scanResultListener?.({ name, mac, rssi, uuid } as BleDevice)
+  })
+  bridge.setScanFinishListener((): void => { scanFinishListener?.() })
+  bridge.setConnectStateListener((state: string, name: string, mac: string, uuid: string, reason: string): void => {
+    connectStateListener?.({
+      state: state as 'connecting' | 'connected' | 'disconnected' | 'failed',
+      name, mac, uuid, reason
+    } as ConnectStateEvent)
+  })
+  bridge.setFunctionMenuListener((name: string, mac: string, uuid: string, json: string): void => {
+    functionMenuListener?.({ name, mac, uuid, raw: parseObject(json) } as FunctionMenu)
+  })
+}
+
+export const initialize: Initialize = function(options: VoidOptions): void {
+  bridge.initializeSDK(); bindNativeEvents(); initialized = true; succeed(options.success, options.complete)
+}
+
+export const getSdkVersion: GetSdkVersion = function(options: StringResultOptions): void {
+  const result = bridge.sdkVersion(); options.success?.(result); options.complete?.(result)
+}
+
+export const getPluginVersion: GetPluginVersion = function(options: StringResultOptions): void {
+  const result = `${PLUGIN_VERSION}_${bridge.sdkVersion()}`
+  options.success?.(result); options.complete?.(result)
+}
+
+export const startScan: StartScan = function(options: VoidOptions): void {
+  if (!initialized) { const error = new RwfitFailImpl(9201001, null, null); options.fail?.(error); options.complete?.(error); return }
+  bridge.startScan(); succeed(options.success, options.complete)
+}
+
+export const stopScan: StopScan = function(options: VoidOptions): void {
+  bridge.stopScan(); succeed(options.success, options.complete)
+}
+
+export const connect: Connect = function(options): void {
+  const device = options.device!
+  bridge.connect(
+    name=device.name,
+    mac=device.mac,
+    rssi=device.rssi,
+    uuid=device.uuid ?? '',
+    completion=(code: number, message: string): void => {
+      if (code == 0) succeed(options.success, options.complete); else fail(options.fail, options.complete, code, message)
+    }
+  )
+}
+
+export const reconnect: Reconnect = function(options): void {
+  bridge.reconnect(); succeed(options.success, options.complete)
+}
+
+export const disconnect: Disconnect = function(options: VoidOptions): void {
+  bridge.disconnect(); succeed(options.success, options.complete)
+}
+
+export const iosSetBindedStatus: IosSetBindedStatus = function(options): void {
+  bridge.setBinded(options.isBinded); succeed(options.success, options.complete)
+}
+
+export const isConnected: IsConnected = function(options: BooleanResultOptions): void {
+  const result = bridge.isConnected(); options.success?.(result); options.complete?.(result)
+}
+
+export const getPower: GetPower = function(options: NumberResultOptions): void {
+  bridge.getPower((code: number, power: number, message: string): void => {
+    if (code == 0) { options.success?.(power); options.complete?.(power) }
+    else { const error = new RwfitFailImpl(9201099, message, code); options.fail?.(error); options.complete?.(error) }
+  })
+}
+
+export const getFirmwareVersion: GetFirmwareVersion = function(options: FirmwareResultOptions): void {
+  bridge.getFirmware((code: number, deviceClazz: string, deviceNo: string, uiVersion: string, message: string): void => {
+    if (code == 0) {
+      const result = { deviceClazz, deviceNo, uiVersion } as FirmwareInfo
+      options.success?.(result); options.complete?.(result)
+    } else {
+      const error = new RwfitFailImpl(9201099, message, code); options.fail?.(error); options.complete?.(error)
+    }
+  })
+}
+
+export const setUserInfo: SetUserInfo = function(options): void {
+  const info = options.info!
+  bridge.setUserInfo(
+    gender=info.gender, age=info.age, height=info.height, weight=info.weight,
+    completion=(code: number, message: string): void => {
+      if (code == 0) succeed(options.success, options.complete); else fail(options.fail, options.complete, code, message)
+    }
+  )
+}
+
+export const setTimeFormat: SetTimeFormat = function(options): void {
+  bridge.setTimeFormat(options.format!, completion=(code: number, message: string): void => {
+    if (code == 0) succeed(options.success, options.complete); else fail(options.fail, options.complete, code, message)
+  })
+}
+
+export const getFunctionList: GetFunctionList = function(options: FunctionListResultOptions): void {
+  const result = {
+    code: 0, msg: 'success', supportMenu: parseObject(bridge.getFunctionMenuJSON())
+  } as FunctionListResult
+  options.success?.(result); options.complete?.(result)
+}
+
+export const setRingBtName: SetRingBtName = function(options): void {
+  bridge.setRingName(options.name!, completion=(code: number, message: string): void => {
+    if (code == 0) succeed(options.success, options.complete); else fail(options.fail, options.complete, code, message)
+  })
+}
+
+export function onScanResult(callback: (device: BleDevice) => void): void { scanResultListener = callback }
+export function offScanResult(): void { scanResultListener = null; bridge.clearScanResultListener() }
+export function onScanFinish(callback: () => void): void { scanFinishListener = callback }
+export function offScanFinish(): void { scanFinishListener = null; bridge.clearScanFinishListener() }
+export function onConnectState(callback: (event: ConnectStateEvent) => void): void { connectStateListener = callback }
+export function offConnectState(): void { connectStateListener = null; bridge.clearConnectStateListener() }
+export function onFunctionMenu(callback: (menu: FunctionMenu) => void): void { functionMenuListener = callback }
+export function offFunctionMenu(): void { functionMenuListener = null; bridge.clearFunctionMenuListener() }

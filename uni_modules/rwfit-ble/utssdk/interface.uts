@@ -1,0 +1,193 @@
+/**
+ * RWFIT BLE public contract.
+ *
+ * Flutter is the canonical facade. UTS uses callback options because callbacks
+ * are the portable asynchronous mechanism across all four target runtimes.
+ */
+
+export type RwfitErrorCode =
+  9201001 | // SDK not initialized
+  9201002 | // Bluetooth unavailable
+  9201003 | // permission denied
+  9201004 | // invalid argument
+  9201005 | // device not connected/ready
+  9201006 | // timeout
+  9201007 | // unsupported on this platform/device
+  9201099   // native SDK error
+
+export interface RwfitFail extends IUniError {
+  errCode: RwfitErrorCode
+  nativeCode?: number | null
+}
+
+export type VoidOptions = {
+  success?: () => void
+  fail?: (error: RwfitFail) => void
+  complete?: (result: any | null) => void
+}
+
+export type StringResultOptions = {
+  success?: (result: string) => void
+  fail?: (error: RwfitFail) => void
+  complete?: (result: any | null) => void
+}
+
+export type BooleanResultOptions = {
+  success?: (result: boolean) => void
+  fail?: (error: RwfitFail) => void
+  complete?: (result: any | null) => void
+}
+
+export type NumberResultOptions = {
+  success?: (result: number) => void
+  fail?: (error: RwfitFail) => void
+  complete?: (result: any | null) => void
+}
+
+/** uuid is the primary iOS identifier; deviceId is used by HarmonyOS/WeChat. */
+export type BleDevice = {
+  name: string
+  mac: string
+  rssi: number
+  uuid?: string
+  deviceId?: string
+}
+
+export type ConnectState = 'connecting' | 'connected' | 'disconnected' | 'failed'
+
+export type ConnectStateEvent = {
+  state: ConnectState
+  name?: string
+  mac?: string
+  uuid?: string
+  reason?: string
+}
+
+/** `raw` is the normalized support-menu map, matching Flutter FunctionMenu. */
+export type FunctionMenu = {
+  name: string
+  mac: string
+  uuid?: string
+  raw: UTSJSONObject
+}
+
+export type FirmwareInfo = {
+  deviceClazz: string
+  deviceNo: string
+  uiVersion: string
+}
+
+export type UserInfo = {
+  /** 0=female, 1=male. */
+  gender: number
+  age: number
+  /** Centimeters. */
+  height: number
+  /** Kilograms. */
+  weight: number
+}
+
+/** Flutter keeps this method dynamic; code/msg are preserved for compatibility. */
+export type FunctionListResult = {
+  code: number
+  msg: string
+  supportMenu: UTSJSONObject
+}
+
+export type FirmwareResultOptions = {
+  success?: (result: FirmwareInfo) => void
+  fail?: (error: RwfitFail) => void
+  complete?: (result: any | null) => void
+}
+
+export type FunctionListResultOptions = {
+  success?: (result: FunctionListResult) => void
+  fail?: (error: RwfitFail) => void
+  complete?: (result: any | null) => void
+}
+
+export type ConnectOptions = {
+  device: BleDevice
+  success?: () => void
+  fail?: (error: RwfitFail) => void
+  complete?: (result: any | null) => void
+}
+export type ReconnectOptions = {
+  device?: BleDevice
+  success?: () => void
+  fail?: (error: RwfitFail) => void
+  complete?: (result: any | null) => void
+}
+export type SetBindedOptions = {
+  isBinded: boolean
+  success?: () => void
+  fail?: (error: RwfitFail) => void
+  complete?: (result: any | null) => void
+}
+export type SetUserInfoOptions = {
+  info: UserInfo
+  success?: () => void
+  fail?: (error: RwfitFail) => void
+  complete?: (result: any | null) => void
+}
+export type SetTimeFormatOptions = {
+  format: number
+  success?: () => void
+  fail?: (error: RwfitFail) => void
+  complete?: (result: any | null) => void
+}
+export type SetRingBtNameOptions = {
+  name: string
+  success?: () => void
+  fail?: (error: RwfitFail) => void
+  complete?: (result: any | null) => void
+}
+
+export type Initialize = (options: VoidOptions) => void
+export type GetSdkVersion = (options: StringResultOptions) => void
+export type GetPluginVersion = (options: StringResultOptions) => void
+export type StartScan = (options: VoidOptions) => void
+export type StopScan = (options: VoidOptions) => void
+export type Connect = (options: ConnectOptions) => void
+export type Disconnect = (options: VoidOptions) => void
+export type IosSetBindedStatus = (options: SetBindedOptions) => void
+export type Reconnect = (options: ReconnectOptions) => void
+export type IsConnected = (options: BooleanResultOptions) => void
+export type GetPower = (options: NumberResultOptions) => void
+export type GetFirmwareVersion = (options: FirmwareResultOptions) => void
+export type SetUserInfo = (options: SetUserInfoOptions) => void
+export type SetTimeFormat = (options: SetTimeFormatOptions) => void
+export type GetFunctionList = (options: FunctionListResultOptions) => void
+export type SetRingBtName = (options: SetRingBtNameOptions) => void
+
+/** Persistent callbacks: on* naming keeps callbacks alive in HBuilderX 4.25+. */
+export type OnScanResult = (callback: (device: BleDevice) => void) => void
+export type OffScanResult = () => void
+export type OnScanFinish = (callback: () => void) => void
+export type OffScanFinish = () => void
+export type OnConnectState = (callback: (event: ConnectStateEvent) => void) => void
+export type OffConnectState = () => void
+export type OnFunctionMenu = (callback: (menu: FunctionMenu) => void) => void
+export type OffFunctionMenu = () => void
+
+export const RWFIT_EVENTS = {
+  scanResult: 'rwfit:scanResult',
+  scanFinish: 'rwfit:scanFinish',
+  connectState: 'rwfit:connectState',
+  functionMenu: 'rwfit:functionMenu',
+  healthData: 'rwfit:healthData',
+  realtimeMeasureComplete: 'rwfit:realtimeMeasureComplete',
+  workoutRealtimeData: 'rwfit:workoutRealtimeData',
+  syncProgress: 'rwfit:syncProgress',
+  syncResult: 'rwfit:syncResult',
+  syncFinish: 'rwfit:syncFinish',
+  syncError: 'rwfit:syncError',
+  otaProgress: 'rwfit:otaProgress',
+  otaFinish: 'rwfit:otaFinish',
+  touchEvent: 'rwfit:touchEvent',
+  callControl: 'rwfit:callControl',
+  healthAlert: 'rwfit:healthAlert',
+  heartRateCalibration: 'rwfit:heartRateCalibration',
+  sensorRawData: 'rwfit:sensorRawData',
+  sensorRawStopped: 'rwfit:sensorRawStopped'
+}

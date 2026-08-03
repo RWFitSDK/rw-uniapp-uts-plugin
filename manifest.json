@@ -1,0 +1,43 @@
+{
+    "name" : "RWFIT BLE UTS Demo",
+    "appid" : "__UNI__1F1A813",
+    "description" : "RWFIT BLE UTS plugin demo for Android, iOS, HarmonyOS and WeChat Mini Program",
+    "versionName" : "0.1.0",
+    "versionCode" : 100,
+    "transformPx" : false,
+    "vueVersion" : "3",
+    "app-plus" : {
+        "usingComponents" : true,
+        "nvueCompiler" : "uni-app",
+        "compilerVersion" : 3,
+        "splashscreen" : {
+            "alwaysShowBeforeRender" : true,
+            "waiting" : true,
+            "autoclose" : true,
+            "delay" : 0
+        },
+        "modules" : {},
+        "distribute" : {
+            "android" : {
+                "minSdkVersion" : 26,
+                "targetSdkVersion" : 35
+            },
+            "ios" : {
+                "dSYMs" : false,
+                "privacyDescription" : {
+                    "NSBluetoothAlwaysUsageDescription" : "Connect to an RWFIT smart ring / 连接 RWFIT 智能戒指",
+                    "NSBluetoothPeripheralUsageDescription" : "Connect to an RWFIT smart ring / 连接 RWFIT 智能戒指"
+                }
+            },
+            "sdkConfigs" : {}
+        }
+    },
+    "mp-weixin" : {
+        "appid" : "wxcbbb9acc19a901ec",
+        "setting" : {
+            "urlCheck" : false,
+            "es6" : true
+        },
+        "usingComponents" : true
+    }
+}

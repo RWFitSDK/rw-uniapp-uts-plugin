@@ -1,0 +1,294 @@
+import { abilityAccessCtrl, Permissions } from '@kit.AbilityKit'
+import { RwBleSdk } from 'rw_ble_sdk'
+import type {
+  RwBleDevice, PowerBean, FirmVersionBean, SupportMenuBean, PersonBean,
+  RingConnectBleCallback, ScanDeviceCallback
+} from 'rw_ble_sdk'
+
+import {
+  BleDevice, ConnectStateEvent, FirmwareInfo, FunctionListResult, FunctionMenu,
+  Initialize, GetSdkVersion, GetPluginVersion, StartScan, StopScan, Connect,
+  Disconnect, IosSetBindedStatus, Reconnect, IsConnected, GetPower,
+  GetFirmwareVersion, SetUserInfo, SetTimeFormat, GetFunctionList,
+  SetRingBtName, OnScanResult, OffScanResult, OnScanFinish, OffScanFinish,
+  OnConnectState, OffConnectState, OnFunctionMenu, OffFunctionMenu, VoidOptions,
+  StringResultOptions, BooleanResultOptions, NumberResultOptions,
+  FirmwareResultOptions, FunctionListResultOptions, RwfitFail
+} from '../interface.uts'
+import { RwfitFailImpl } from '../unierror.uts'
+
+const PLUGIN_VERSION = '0.1.0'
+let initialized = false
+let currentDevice: BleDevice | null = null
+let scanResultListener: ((device: BleDevice) => void) | null = null
+let scanFinishListener: (() => void) | null = null
+let connectStateListener: ((event: ConnectStateEvent) => void) | null = null
+let functionMenuListener: ((menu: FunctionMenu) => void) | null = null
+
+function succeed(successCallback?: () => void, completeCallback?: (result: any | null) => void): void {
+  successCallback?.(); completeCallback?.(null)
+}
+
+function failure(errorValue: any, message: string = 'HarmonyOS RWFIT SDK error'): RwfitFailImpl {
+  const text = errorValue == null ? message : `${message}: ${JSON.stringify(errorValue)}`
+  return new RwfitFailImpl(9201099, text, null)
+}
+
+function rejectOptions(failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any | null) => void) | null, errorValue: any, message: string): void {
+  const error = failure(errorValue, message)
+  failCallback?.(error); completeCallback?.(error)
+}
+
+function fromNative(device: RwBleDevice): BleDevice {
+  return {
+    name: device.name ?? '',
+    mac: device.mac ?? '',
+    rssi: device.rssi ?? 0,
+    uuid: device.uuid ?? device.deviceId,
+    deviceId: device.deviceId
+  } as BleDevice
+}
+
+function toNative(device: BleDevice): RwBleDevice {
+  return {
+    deviceId: device.deviceId ?? device.uuid ?? device.mac,
+    name: device.name,
+    mac: device.mac,
+    uuid: device.uuid,
+    rssi: device.rssi
+  } as RwBleDevice
+}
+
+function menuMap(bean: SupportMenuBean): UTSJSONObject {
+  const interval = bean.activityDataInterval ?? 60
+  return {
+    isPushMsgEnableSwitch: bean.isPushMsgEnableSwitch ?? false,
+    pushMsgSwitchValue: 0,
+    pushMsgSwitchValue2: 0,
+    activityDataInterval: interval > 0 ? interval : 60,
+    isAlarm: bean.isAlarm ?? false,
+    isBrightScreenSleepTime: bean.isBrightScreenSleepTime ?? false,
+    isBrightScreenTime: bean.isBrightScreenTime ?? false,
+    isSupportWorkout: bean.isNewSport ?? false,
+    isRememberSwitch: bean.isRememberSwitch ?? false,
+    isSupportHrReminder: bean.isSupportHrReminder ?? false,
+    isSupportBoReminder: bean.isSupportBoReminder ?? false,
+    isSupportMotoVibrationLevel: bean.isSupportMotoVibrationLevel ?? false,
+    isSupportAlarmVibrationDuration: bean.isSupportAlarmVibrationDuration ?? false,
+    isSupportVibrationInterval: bean.isSupportVibrationInterval ?? false,
+    isStep: bean.isStep ?? false,
+    isSleep: bean.isSleep ?? false,
+    isHr: bean.isHr ?? false,
+    isBloodOxy: bean.isBloodOxy ?? false,
+    isBloodPress: bean.isBloodPress ?? false,
+    isBloodSugar: bean.isBloodSugar ?? false,
+    isHrv: bean.isHrv ?? false,
+    isPressure: bean.isPressure ?? false,
+    isMuslimCountData: bean.isMuslimCountData ?? false,
+    isBodyTemp: bean.isDataTypeTemperature ?? false,
+    isSupportMuslimTimeDisplayMode: bean.isSupportMuslimTimeDisplayMode ?? false,
+    isSupportSensorRawPPG: bean.isSupportSensorRawPPG ?? false,
+    isSupportPPGMonitoring: bean.isSupportPPGMonitoring ?? false,
+    isSupportTemperatureMonitoring: bean.isSupportTemperatureMonitoring ?? false,
+    isSupportCountReminder: bean.isSupportCountReminder ?? false,
+    isSupportSensorRawACC: bean.isSupportSensorRawACC ?? false,
+    isSupportSensorRawPPGRed: bean.isSupportSensorRawPPGRed ?? false,
+    isSupportSensorRawIR: bean.isSupportSensorRawIR ?? false,
+    isSupportSensorRawSleep: bean.isSupportSensorRawSleep ?? false,
+    isSupportFallDetect: bean.isSupportFallDetect ?? false,
+    isSupportRecording: bean.isSupportRecording ?? false,
+    isFindDevice: false,
+    isTakePhoto: bean.isTakePhoto ?? false,
+    isLedLight: bean.isLEDLight ?? false,
+    isWearDirection: bean.isWearDir ?? false,
+    isVideoHid: false,
+    isVideoHidBook: false,
+    isVideoHidMusic: false,
+    isRaiseBrightScreen: bean.isRaiseBrightScreen ?? false,
+    isPowerOff: false,
+    isFactoryReset: false,
+    isPushMessage: false
+  } as UTSJSONObject
+}
+
+class RwfitConnectCallback implements RingConnectBleCallback {
+  onRingConnecting(): void {
+    const device = currentDevice
+    connectStateListener?.({ state: 'connecting', name: device?.name, mac: device?.mac, uuid: device?.uuid } as ConnectStateEvent)
+  }
+
+  onRingConnected(): void {
+    const device = currentDevice
+    connectStateListener?.({ state: 'connected', name: device?.name, mac: device?.mac, uuid: device?.uuid } as ConnectStateEvent)
+  }
+
+  onRingConnectFailed(reason: string): void {
+    const device = currentDevice
+    connectStateListener?.({ state: 'failed', name: device?.name, mac: device?.mac, uuid: device?.uuid, reason } as ConnectStateEvent)
+  }
+
+  onRingDisconnected(reason: string): void {
+    const device = currentDevice
+    connectStateListener?.({ state: 'disconnected', name: device?.name, mac: device?.mac, uuid: device?.uuid, reason } as ConnectStateEvent)
+  }
+
+  onRingDidFunctionMenu(bean: SupportMenuBean): void {
+    const device = currentDevice
+    functionMenuListener?.({
+      name: bean.name ?? device?.name ?? '',
+      mac: bean.mac ?? device?.mac ?? '',
+      uuid: bean.uuid ?? device?.uuid,
+      raw: menuMap(bean)
+    } as FunctionMenu)
+  }
+}
+
+class RwfitScanCallback implements ScanDeviceCallback {
+  onScanDevice(device: RwBleDevice): void {
+    scanResultListener?.(fromNative(device))
+  }
+
+  onScanFinish(): void {
+    scanFinishListener?.()
+  }
+
+  onError(code: number, error: Error): void {
+    console.error(`RWFIT scan ${code}: ${error.message}`)
+  }
+}
+
+function bindConnectionCallbacks(): void {
+  RwBleSdk.setConnectBleCallback(new RwfitConnectCallback())
+}
+
+export const initialize: Initialize = function(options: VoidOptions): void {
+  try {
+    const context = UTSHarmony.getUIAbilityContext()
+    RwBleSdk.initSDK(context)
+    bindConnectionCallbacks()
+    initialized = true
+    succeed(options.success, options.complete)
+  } catch (error) {
+    rejectOptions(options.fail, options.complete, error, 'Unable to initialize HarmonyOS RWFIT SDK')
+  }
+}
+
+export const getSdkVersion: GetSdkVersion = function(options: StringResultOptions): void {
+  const result = RwBleSdk.getSDKVersion(); options.success?.(result); options.complete?.(result)
+}
+
+export const getPluginVersion: GetPluginVersion = function(options: StringResultOptions): void {
+  const result = `${PLUGIN_VERSION}_${RwBleSdk.getSDKVersion()}`
+  options.success?.(result); options.complete?.(result)
+}
+
+function beginScan(options: VoidOptions): void {
+  RwBleSdk.startScan(new RwfitScanCallback())
+  succeed(options.success, options.complete)
+}
+
+export const startScan: StartScan = function(options: VoidOptions): void {
+  if (!initialized) {
+    const error = new RwfitFailImpl(9201001, null, null); options.fail?.(error); options.complete?.(error); return
+  }
+  const context = UTSHarmony.getUIAbilityContext()
+  const manager = abilityAccessCtrl.createAtManager()
+  const permissions: Array<Permissions> = ['ohos.permission.ACCESS_BLUETOOTH']
+  manager.requestPermissionsFromUser(context, permissions).then(result => {
+    if (result.authResults.every(value => value === 0)) beginScan(options)
+    else {
+      const error = new RwfitFailImpl(9201003, null, null)
+      options.fail?.(error); options.complete?.(error)
+    }
+  }).catch((error: Error): void => {
+    rejectOptions(options.fail, options.complete, error, 'Bluetooth permission request failed')
+  })
+}
+
+export const stopScan: StopScan = function(options: VoidOptions): void {
+  RwBleSdk.stopScan(); succeed(options.success, options.complete)
+}
+
+export const connect: Connect = function(options): void {
+  currentDevice = options.device
+  RwBleSdk.stopScan(); RwBleSdk.connectDeviceWithModel(toNative(options.device)); succeed(options.success, options.complete)
+}
+
+export const reconnect: Reconnect = function(options): void {
+  if (options.device == null) {
+    const error = new RwfitFailImpl(9201004, 'device is required on HarmonyOS', null)
+    options.fail?.(error); options.complete?.(error); return
+  }
+  currentDevice = options.device!
+  RwBleSdk.reconnectDevice(toNative(options.device!)); succeed(options.success, options.complete)
+}
+
+export const disconnect: Disconnect = function(options: VoidOptions): void {
+  RwBleSdk.disconnect(); succeed(options.success, options.complete)
+}
+
+export const iosSetBindedStatus: IosSetBindedStatus = function(options): void { succeed(options.success, options.complete) }
+
+export const isConnected: IsConnected = function(options: BooleanResultOptions): void {
+  const result = RwBleSdk.isBleConnected(); options.success?.(result); options.complete?.(result)
+}
+
+export const getPower: GetPower = function(options: NumberResultOptions): void {
+  RwBleSdk.getPower().then((bean: PowerBean) => {
+    options.success?.(bean.power); options.complete?.(bean.power)
+  }).catch((error: Error): void => {
+    const result = failure(error, 'getPower failed'); options.fail?.(result); options.complete?.(result)
+  })
+}
+
+export const getFirmwareVersion: GetFirmwareVersion = function(options: FirmwareResultOptions): void {
+  RwBleSdk.getFirmwareVersion().then((bean: FirmVersionBean) => {
+    const result = { deviceClazz: bean.deviceClazz ?? '', deviceNo: bean.deviceNo, uiVersion: bean.uiVersion ?? '' } as FirmwareInfo
+    options.success?.(result); options.complete?.(result)
+  }).catch((error: Error): void => {
+    const result = failure(error, 'getFirmwareVersion failed'); options.fail?.(result); options.complete?.(result)
+  })
+}
+
+export const setUserInfo: SetUserInfo = function(options): void {
+  const person = {
+    gender: options.info.gender, age: options.info.age, height: options.info.height,
+    weight: options.info.weight, measureUnit: 0
+  } as PersonBean
+  RwBleSdk.setUserInfo(person).then((): void => {
+    succeed(options.success, options.complete)
+  }).catch((error: Error): void => {
+    rejectOptions(options.fail, options.complete, error, 'setUserInfo failed')
+  })
+}
+
+export const setTimeFormat: SetTimeFormat = function(options): void {
+  RwBleSdk.setTimeFormat(options.format).then((): void => {
+    succeed(options.success, options.complete)
+  }).catch((error: Error): void => {
+    rejectOptions(options.fail, options.complete, error, 'setTimeFormat failed')
+  })
+}
+
+export const getFunctionList: GetFunctionList = function(options: FunctionListResultOptions): void {
+  const bean = RwBleSdk.getSupportMenu()
+  if (bean == null) {
+    const error = new RwfitFailImpl(9201005, null, null); options.fail?.(error); options.complete?.(error); return
+  }
+  const result = { code: 0, msg: 'success', supportMenu: menuMap(bean!) } as FunctionListResult
+  options.success?.(result); options.complete?.(result)
+}
+
+export const setRingBtName: SetRingBtName = function(options): void {
+  const error = new RwfitFailImpl(9201007, 'setRingBtName is not exposed by the HarmonyOS SDK', null)
+  options.fail?.(error); options.complete?.(error)
+}
+
+export function onScanResult(callback: (device: BleDevice) => void): void { scanResultListener = callback }
+export function offScanResult(): void { scanResultListener = null }
+export function onScanFinish(callback: () => void): void { scanFinishListener = callback }
+export function offScanFinish(): void { scanFinishListener = null }
+export function onConnectState(callback: (event: ConnectStateEvent) => void): void { connectStateListener = callback }
+export function offConnectState(): void { connectStateListener = null }
+export function onFunctionMenu(callback: (menu: FunctionMenu) => void): void { functionMenuListener = callback }
+export function offFunctionMenu(): void { functionMenuListener = null }
