@@ -6,6 +6,7 @@ node_modules/
 unpackage/
 dist/
 *.log
+internal-docs/
 
 # Local signing and private configuration
 *.mobileprovision

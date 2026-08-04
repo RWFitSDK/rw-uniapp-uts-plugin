@@ -3,12 +3,12 @@
 面向 uni-app 的 RWFIT 智能戒指 BLE 插件，用一套强类型 API 同时适配
 Android、iOS、HarmonyOS NEXT 和微信小程序。
 
-## 当前里程碑
+## 当前能力
 
-仓库根目录就是可由 HBuilderX 打开的 uni-app Vue 3 示例工程。第一阶段已按
-四端同一语义建立以下最小闭环：
+仓库根目录就是可由 HBuilderX 打开的 uni-app Vue 3 示例工程。插件已按四端
+同一语义完成从连接到健康、运动与设备管理的完整桥接：
 
-`初始化 -> 扫描 -> 连接 -> 功能表就绪 -> 电量/固件 -> 断开`
+`连接 -> 功能表 -> 健康监测/同步 -> 运动 -> 设备设置/传感器 -> OTA`
 
 公共方法名、字段名、单位、事件语义和错误行为均以 RWFIT Flutter 插件为
 标准；各端 SDK 的 Bean、Model、枚举不会泄漏到业务代码。
@@ -17,7 +17,8 @@ Android、iOS、HarmonyOS NEXT 和微信小程序。
 
 ```text
 .
-├── pages/                         # 中英文示例应用
+├── common/                        # Demo 共享状态、文案和能力目录
+├── pages/                         # 中英文多页面示例应用
 └── uni_modules/rwfit-ble/
     ├── package.json
     └── utssdk/
@@ -37,11 +38,14 @@ Android、iOS、HarmonyOS NEXT 和微信小程序。
 3. 选择目标平台运行。Android/iOS 集成了原生 SDK，按 HBuilderX 提示使用
    UTS 开发环境或自定义基座。内部真机打包可继续复用现有 Android/iOS
    离线打包宿主的签名与工程配置，但证书和密码不进入本仓库。
-4. 在真机授权蓝牙权限，然后从 Demo 开始扫描。
+4. 在真机授权蓝牙权限，然后从 Demo 开始扫描。Demo 初始化插件时会主动触发
+   平台蓝牙授权，开始扫描时还会再次检查权限；如果用户曾拒绝且选择不再询问，
+   需要在系统设置中重新开启权限。
 
 HarmonyOS 要求 API 12+。微信小程序还需要按小程序后台要求配置蓝牙及相关
 权限。当前 iOS framework 仅包含 `arm64`，请使用真机，不能使用模拟器。
-本地宿主复用方式和签名注意事项见[本地打包说明](docs/local-packaging_zh.md)。
+微信开发者工具不一定展示手机系统的蓝牙授权弹窗，蓝牙权限流程应在微信真机
+调试中验证。
 
 ## 平台验证状态
 
@@ -50,7 +54,7 @@ HarmonyOS 要求 API 12+。微信小程序还需要按小程序后台要求配�
 | Android | 自定义基座构建完成，并已在真机验证基础 BLE 流程 |
 | iOS | 自定义基座构建完成，并已在真机验证基础 BLE 流程 |
 | HarmonyOS NEXT | HBuilderX 工程生成、DevEco Studio 签名构建及真机基础 BLE 流程验证完成 |
-| 微信小程序 | HBuilderX 5.15 编译及开发者工具模块加载验证完成；待真机验证 BLE 流程 |
+| 微信小程序 | HBuilderX 5.15 全量编译及开发者工具模块加载验证完成；待真机验证 BLE 流程 |
 
 ## 调用格式
 
@@ -76,11 +80,16 @@ onFunctionMenu(menu => console.log('设备已可用', menu.raw))
 连接状态变为 `connected` 只表示 BLE 已连接。业务指令必须等待
 `onFunctionMenu`，它才是四端统一的设备就绪信号。
 
-完整的第一阶段 API、数据结构、事件和错误码见
-[API 契约](docs/api-contract_zh.md)。当前版本先打通四端基础闭环，健康数据、
-实时测量、数据同步、运动、闹钟、传感器原始数据和 OTA 将继续按同一契约扩展。
+页面或应用销毁时应调用持续监听器对应的 `off*`。健康同步完成、失败或不再继续时，
+还应调用 `removeHealthDataCallback` 释放原生同步 callback；`offSync*` 只停止向
+对应 UTS 监听器派发事件。
+
+完整 API 分组、数据结构、事件和错误码见 [中文 API 契约](docs/api-contract_zh.md)。
+当前先维护中文版本，确认稳定后再补充英文文档。
+Demo 参照微信 SDK 示例，包含健康首页、设备搜索、设备管理、健康历史与实时
+检测、运动选择与实时运动、历史报告及固件升级页面。
 
 ## 当前内置版本
 
-- 插件：`0.1.0`
+- 插件：`0.2.0`
 - 原生 SDK 发布族：`RW_SDK_V2.0.0_20260724`

@@ -1,15 +1,27 @@
 {
   "pages": [
-    {
-      "path": "pages/index/index",
-      "style": {
-        "navigationBarTitleText": "RWFIT Ring"
-      }
-    }
+    { "path": "pages/index/index", "style": { "navigationBarTitleText": "RWFIT Health", "enablePullDownRefresh": true } },
+    { "path": "pages/device/device", "style": { "navigationBarTitleText": "Device" } },
+    { "path": "pages/search/search", "style": { "navigationBarTitleText": "Search", "enablePullDownRefresh": true } },
+    { "path": "pages/history/history", "style": { "navigationBarTitleText": "Health history" } },
+    { "path": "pages/workout/workout", "style": { "navigationBarTitleText": "Workouts", "enablePullDownRefresh": true } },
+    { "path": "pages/workout-running/workout-running", "style": { "navigationBarTitleText": "Workout" } },
+    { "path": "pages/firmware-upgrade/firmware-upgrade", "style": { "navigationBarTitleText": "OTA upgrade" } }
   ],
   "globalStyle": {
     "navigationBarTextStyle": "black",
-    "navigationBarBackgroundColor": "#dfeeed",
-    "backgroundColor": "#f4f8f7"
+    "navigationBarBackgroundColor": "#f4f7f5",
+    "backgroundColor": "#f4f7f5",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "color": "#8a948f",
+    "selectedColor": "#0c9b6c",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/index/index", "text": "首页" },
+      { "pagePath": "pages/device/device", "text": "设备" }
+    ]
   }
 }

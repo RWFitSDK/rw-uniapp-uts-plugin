@@ -1,0 +1,10 @@
+{
+  "app": {
+    "bundleName": "com.rw.sdk.harmonyos.demo",
+    "vendor": "rw",
+    "versionCode": 200,
+    "versionName": "0.2.0",
+    "icon": "$media:layered_image",
+    "label": "$string:app_name"
+  }
+}

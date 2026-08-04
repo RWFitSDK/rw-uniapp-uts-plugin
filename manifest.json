@@ -2,8 +2,8 @@
     "name" : "RWFIT BLE UTS Demo",
     "appid" : "__UNI__1F1A813",
     "description" : "RWFIT BLE UTS plugin demo for Android, iOS, HarmonyOS and WeChat Mini Program",
-    "versionName" : "0.1.0",
-    "versionCode" : 100,
+    "versionName" : "0.2.0",
+    "versionCode" : 200,
     "transformPx" : false,
     "vueVersion" : "3",
     "app-plus" : {
@@ -30,6 +30,13 @@
                 }
             },
             "sdkConfigs" : {}
+        }
+    },
+    "app-harmony" : {
+        "distribute" : {
+            "bundleName" : "com.rw.sdk.harmonyos.demo",
+            "compatibleSdkVersion" : "5.0.0(12)",
+            "targetSdkVersion" : "5.0.0(12)"
         }
     },
     "mp-weixin" : {

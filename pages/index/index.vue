@@ -1,215 +1,110 @@
 <template>
-  <view class="page">
+  <view class="page home-page">
     <view class="hero">
-      <view>
-        <text class="eyebrow">RWFIT SDK</text>
-        <text class="title">RWFIT Ring</text>
-      </view>
-      <button class="language" @click="toggleLanguage">{{ languageLabel }}</button>
+      <view><view class="hero-title">{{ text.greeting }}</view><view class="hero-subtitle">{{ text.subtitle }}</view></view>
+      <view class="language" @click="changeLanguage">{{ locale === 'zh' ? 'EN' : '中文' }}</view>
     </view>
 
-    <view class="status" :class="ready ? 'status-ready' : ''">
-      <text>{{ t.connection }}: {{ connectionText }}</text>
+    <view v-if="boundDevice" class="device-card" @click="openDevice">
+      <view class="ring-icon"></view>
+      <view class="device-main"><view class="device-name">{{ boundDevice.name || 'RWFIT Ring' }}</view><view class="device-address">{{ address }}</view></view>
+      <view class="device-state">{{ connectionText }}</view>
+    </view>
+    <view v-else class="unbound-card" @click="openSearch">
+      <view class="unbound-icon">+</view><view class="unbound-content"><view class="unbound-title">{{ text.unbound }}</view><view class="unbound-subtitle">{{ text.addTip }}</view></view><text class="chevron">›</text>
     </view>
 
-    <view class="card">
-      <text class="section-title">{{ t.connection }}</text>
-      <text class="muted">{{ t.sdkVersion }}: {{ sdkVersion || '-' }}</text>
-      <text v-if="savedDevice" class="muted">
-        {{ t.savedDevice }}: {{ savedDevice.name }} ({{ savedDevice.mac || savedDevice.uuid || savedDevice.deviceId }})
-      </text>
-
-      <view class="actions">
-        <button class="primary" :disabled="scanning" @click="scan">{{ scanning ? t.scanning : t.scan }}</button>
-        <button @click="reconnectDevice">{{ t.reconnect }}</button>
-        <button :disabled="!connected" @click="disconnectDevice">{{ t.disconnect }}</button>
+    <view class="section-title">{{ text.health }}<text class="section-caption">{{ syncCaption }}</text></view>
+    <view v-if="syncing" class="sync-progress"><view class="sync-progress-bar" :style="{ width: progress + '%' }"></view></view>
+    <view v-if="boundDevice" class="health-grid">
+      <view v-for="item in cards" :key="item.type" class="health-card" @click="openHealth(item)">
+        <view class="health-top"><view class="health-icon">{{ item.icon }}</view><text class="health-arrow">›</text></view>
+        <view class="health-title">{{ item.title }}</view><view class="health-value">{{ item.value }}</view><view class="health-time">{{ item.time }}</view>
       </view>
     </view>
-
-    <view v-if="devices.length" class="card">
-      <text class="section-title">{{ t.devices }}</text>
-      <view v-for="device in devices" :key="deviceKey(device)" class="device" @click="connectDevice(device)">
-        <view>
-          <text class="device-name">{{ device.name || t.unnamed }}</text>
-          <text class="muted">{{ device.mac || device.uuid || device.deviceId }}</text>
-        </view>
-        <text class="rssi">{{ device.rssi }} dBm</text>
-      </view>
-    </view>
-
-    <view class="card">
-      <text class="section-title">{{ t.deviceInfo }}</text>
-      <view class="actions">
-        <button :disabled="!ready" @click="readPower">{{ t.power }}</button>
-        <button :disabled="!ready" @click="readFirmware">{{ t.firmware }}</button>
-        <button :disabled="!ready" @click="readFunctions">{{ t.functions }}</button>
-      </view>
-      <text class="result">{{ resultText || t.waiting }}</text>
-    </view>
-
-    <view class="card log-card">
-      <view class="log-head">
-        <text class="section-title">{{ t.logs }}</text>
-        <text class="clear" @click="logs = []">{{ t.clear }}</text>
-      </view>
-      <text v-if="logs.length === 0" class="muted">{{ t.noLogs }}</text>
-      <text v-for="(line, index) in logs" :key="index" class="log-line">{{ line }}</text>
+    <view v-else class="card empty-card">
+      <view class="empty-title">{{ text.afterBind }}</view><view class="empty-text">{{ text.afterBindTip }}</view><button class="primary-button" @click="openSearch">{{ text.add }}</button>
     </view>
   </view>
 </template>
 
 <script>
-import {
-  initialize,
-  getSdkVersion,
-  startScan,
-  stopScan,
-  connect,
-  reconnect,
-  disconnect,
-  getPower,
-  getFirmwareVersion,
-  getFunctionList,
-  onScanResult,
-  onScanFinish,
-  onConnectState,
-  onFunctionMenu,
-  offScanResult,
-  offScanFinish,
-  offConnectState,
-  offFunctionMenu
-} from '@/uni_modules/rwfit-ble'
+import { supportedHealthTypes } from '@/common/catalog.js'
+import { getLocale, toggleLocale, formatTime } from '@/common/locale.js'
+import { subscribe, snapshot, syncHealth, ensureDeviceReady } from '@/common/rwfit.js'
 
-const messages = {
-  zh: {
-    connection: '连接状态', disconnected: '未连接', connecting: '连接中', connected: '已连接', ready: '已连接（就绪）', failed: '连接失败',
-    sdkVersion: 'SDK 版本', savedDevice: '已保存设备', scan: '扫描设备', scanning: '正在扫描…', reconnect: '重新连接', disconnect: '断开连接',
-    devices: '发现的设备', unnamed: '未命名设备', deviceInfo: '设备信息', power: '读取电量', firmware: '读取固件', functions: '读取功能表',
-    waiting: '设备就绪后可读取', logs: '运行日志', clear: '清空', noLogs: '暂无日志', initOk: 'SDK 初始化成功', scanDone: '扫描结束', functionReady: '功能表已就绪'
-  },
-  en: {
-    connection: 'Connection', disconnected: 'Disconnected', connecting: 'Connecting', connected: 'Connected', ready: 'Connected (Ready)', failed: 'Connection failed',
-    sdkVersion: 'SDK version', savedDevice: 'Saved device', scan: 'Scan devices', scanning: 'Scanning…', reconnect: 'Reconnect', disconnect: 'Disconnect',
-    devices: 'Devices', unnamed: 'Unnamed device', deviceInfo: 'Device information', power: 'Read power', firmware: 'Read firmware', functions: 'Read function menu',
-    waiting: 'Available after the device is ready', logs: 'Runtime log', clear: 'Clear', noLogs: 'No logs', initOk: 'SDK initialized', scanDone: 'Scan finished', functionReady: 'Function menu is ready'
+const copy = {
+  zh: { greeting: '今天感觉怎么样？', subtitle: '连接戒指，查看你的健康趋势', unbound: '未绑定设备', addTip: '点击搜索并连接 RWFIT 智能戒指', health: '健康数据', afterBind: '绑定后显示健康数据', afterBindTip: '首页会展示计步、心率、睡眠、多运动等健康项目。下拉页面可同步设备历史数据。', add: '添加设备', noData: '暂无数据', history: '点击查看历史', sync: '下拉同步全部健康数据', syncing: '正在同步', last: '上次同步', disconnected: '未连接', connected: '已连接', ready: '已就绪' },
+  en: { greeting: 'How are you feeling today?', subtitle: 'Connect your ring and view health trends', unbound: 'No device bound', addTip: 'Tap to find and connect an RWFIT smart ring', health: 'Health data', afterBind: 'Health data appears after binding', afterBindTip: 'Steps, heart rate, sleep, workouts and other health data will appear here. Pull down to sync history.', add: 'Add device', noData: 'No data', history: 'View history', sync: 'Pull down to sync health data', syncing: 'Syncing', last: 'Last sync', disconnected: 'Disconnected', connected: 'Connected', ready: 'Ready' }
+}
+
+function timeOf(value) {
+  return Number(value && (value.time || value.timestamp || value.timestampSec || value.endTime || value.startTime)) || 0
+}
+
+function latestValue(state, definition) {
+  if (definition.type === 'workout') return state.workoutReports.length ? `${state.workoutReports.length}` : null
+  const realtime = state.realtime[definition.type]
+  if (realtime) {
+    if (definition.type === 'bp') return `${realtime.dataValue}/${realtime.diastolic || 0}`
+    return realtime.dataValue
   }
+  const list = state.health[definition.type]
+  if (!Array.isArray(list) || !list.length) return null
+  const record = list.slice().sort((a, b) => timeOf(b) - timeOf(a))[0]
+  const items = record && Array.isArray(record.items) ? record.items : []
+  const item = items.length ? items.slice().sort((a, b) => timeOf(b) - timeOf(a))[0] : record
+  const keys = { step: 'totalSteps', hr: 'hr', bo: 'bloodOxy', hrv: 'hrv', pressure: 'pressure', bloodSugar: 'bloodSugar', temp: 'temp', muslimCount: 'totalCount' }
+  if (definition.type === 'bp') return item && item.systolic != null ? `${item.systolic}/${item.diastolic || 0}` : null
+  if (definition.type === 'sleep') return record && record.duration != null ? `${Math.round(Number(record.duration))} min` : null
+  const key = keys[definition.type]
+  return item && key && item[key] != null ? item[key] : null
 }
 
 export default {
-  data() {
-    return {
-      locale: uni.getStorageSync('rwfit-demo-locale') || 'zh',
-      sdkVersion: '',
-      connectionState: 'disconnected',
-      connected: false,
-      ready: false,
-      scanning: false,
-      devices: [],
-      savedDevice: uni.getStorageSync('rwfit-saved-device') || null,
-      resultText: '',
-      logs: []
-    }
-  },
+  data() { return { locale: getLocale(), boundDevice: null, connected: false, ready: false, syncing: false, progress: 0, lastSyncAt: 0, cards: [] } },
   computed: {
-    t() { return messages[this.locale] },
-    languageLabel() { return this.locale === 'zh' ? 'EN' : '中文' },
-    connectionText() { return this.t[this.ready ? 'ready' : this.connectionState] || this.connectionState }
+    text() { return copy[this.locale] },
+    address() { const d = this.boundDevice || {}; return d.mac || d.uuid || d.deviceId || '-' },
+    connectionText() { return this.ready ? this.text.ready : this.connected ? this.text.connected : this.text.disconnected },
+    syncCaption() { return this.syncing ? `${this.text.syncing} ${this.progress}%` : this.lastSyncAt ? `${this.text.last} ${formatTime(this.lastSyncAt)}` : this.text.sync }
   },
-  onLoad() {
-    this.bindEvents()
-    this.call(initialize, null, () => {
-      this.log(this.t.initOk)
-      this.call(getSdkVersion, null, version => { this.sdkVersion = version })
-    })
-  },
-  onUnload() {
-    offScanResult(); offScanFinish(); offConnectState(); offFunctionMenu()
+  onLoad() { this.unsubscribe = subscribe(state => this.applyState(state)) },
+  onShow() { this.locale = getLocale(); this.applyState(snapshot()) },
+  onUnload() { if (this.unsubscribe) this.unsubscribe() },
+  async onPullDownRefresh() {
+    try {
+      if (!this.boundDevice) throw new Error(this.text.unbound)
+      await ensureDeviceReady()
+      await syncHealth()
+      uni.showToast({ title: this.locale === 'zh' ? '同步完成' : 'Sync complete', icon: 'success' })
+    } catch (error) { uni.showToast({ title: error.errMsg || error.message || String(error), icon: 'none' }) }
+    finally { uni.stopPullDownRefresh() }
   },
   methods: {
-    call(api, params, success) {
-      const options = {
-        ...(params || {}),
-        success: success || (() => {}),
-        fail: error => this.log(`${error.errCode}: ${error.errMsg}`)
-      }
-      api(options)
-    },
-    bindEvents() {
-      onScanResult(device => {
-        const key = this.deviceKey(device)
-        const index = this.devices.findIndex(item => this.deviceKey(item) === key)
-        if (index >= 0) this.devices.splice(index, 1, device)
-        else this.devices.push(device)
-        this.devices.sort((a, b) => b.rssi - a.rssi)
-      })
-      onScanFinish(() => { this.scanning = false; this.log(this.t.scanDone) })
-      onConnectState(event => {
-        this.connectionState = event.state
-        this.connected = event.state === 'connected'
-        if (event.state !== 'connected') this.ready = false
-        this.log(`rwfit:connectState ${event.state}${event.reason ? ` (${event.reason})` : ''}`)
-      })
-      onFunctionMenu(menu => {
-        this.connected = true
-        this.ready = true
-        this.connectionState = 'connected'
-        this.log(this.t.functionReady)
-        this.resultText = JSON.stringify(menu.raw)
+    applyState(state) {
+      this.boundDevice = state.boundDevice; this.connected = state.connected; this.ready = state.ready
+      this.syncing = state.healthSyncing; this.progress = state.healthSyncProgress; this.lastSyncAt = state.lastHealthSyncAt
+      this.cards = supportedHealthTypes(state.functionMenu).map(item => {
+        const raw = latestValue(state, item); const unit = raw == null || !item.unit ? '' : ` ${item.unit}`
+        return { ...item, title: item[this.locale], value: raw == null ? this.text.noData : `${raw}${unit}`, time: raw == null ? this.text.history : formatTime(state.lastHealthSyncAt || Date.now()) }
       })
     },
-    toggleLanguage() {
-      this.locale = this.locale === 'zh' ? 'en' : 'zh'
-      uni.setStorageSync('rwfit-demo-locale', this.locale)
-    },
-    scan() {
-      this.devices = []
-      this.scanning = true
-      this.call(startScan)
-    },
-    connectDevice(device) {
-      this.call(stopScan)
-      this.savedDevice = device
-      uni.setStorageSync('rwfit-saved-device', device)
-      this.call(connect, { device })
-    },
-    reconnectDevice() {
-      if (!this.savedDevice) return this.scan()
-      this.call(reconnect, { device: this.savedDevice })
-    },
-    disconnectDevice() { this.call(disconnect) },
-    readPower() { this.call(getPower, null, power => { this.resultText = `${power}%` }) },
-    readFirmware() { this.call(getFirmwareVersion, null, info => { this.resultText = JSON.stringify(info) }) },
-    readFunctions() { this.call(getFunctionList, null, result => { this.resultText = JSON.stringify(result.supportMenu) }) },
-    deviceKey(device) { return device.uuid || device.deviceId || device.mac },
-    log(message) {
-      const now = new Date().toLocaleTimeString()
-      this.logs.unshift(`[${now}] ${message}`)
-      if (this.logs.length > 80) this.logs.length = 80
-    }
+    changeLanguage() { this.locale = toggleLocale(); this.applyState(snapshot()) },
+    openSearch() { uni.navigateTo({ url: '/pages/search/search' }) },
+    openDevice() { uni.switchTab({ url: '/pages/device/device' }) },
+    openHealth(item) { uni.navigateTo({ url: item.type === 'workout' ? '/pages/workout/workout' : `/pages/history/history?type=${item.type}` }) }
   }
 }
 </script>
 
 <style scoped>
-.page { padding: 32rpx; }
-.hero { display: flex; align-items: center; justify-content: space-between; padding: 28rpx 10rpx 36rpx; }
-.eyebrow { display: block; color: #087d70; font-size: 22rpx; letter-spacing: 4rpx; font-weight: 700; }
-.title { display: block; margin-top: 8rpx; font-size: 54rpx; font-weight: 700; }
-.language { width: auto; margin: 0; color: #087d70; background: transparent; font-size: 28rpx; }
-.language::after { border: 0; }
-.status { margin-bottom: 24rpx; padding: 24rpx; border-radius: 22rpx; color: #665c22; background: #fff9d9; }
-.status-ready { color: #205c2b; background: #e8f5e9; }
-.card { margin-bottom: 24rpx; padding: 30rpx; border-radius: 26rpx; background: #fff; box-shadow: 0 8rpx 28rpx rgba(27, 70, 63, .06); }
-.section-title { display: block; margin-bottom: 18rpx; font-size: 32rpx; font-weight: 700; }
-.muted { display: block; margin-top: 8rpx; color: #687471; font-size: 25rpx; word-break: break-all; }
-.actions { display: flex; flex-wrap: wrap; gap: 16rpx; margin-top: 24rpx; }
-.actions button { width: auto; min-width: 190rpx; margin: 0; color: #087d70; border: 1px solid #9bb8b3; background: #fff; font-size: 27rpx; }
-.actions .primary { color: #fff; border-color: #087d70; background: #087d70; }
-.device { display: flex; align-items: center; justify-content: space-between; padding: 22rpx 0; border-top: 1px solid #edf2f1; }
-.device-name { display: block; font-size: 29rpx; font-weight: 600; }
-.rssi { color: #687471; font-size: 24rpx; }
-.result { display: block; margin-top: 24rpx; padding: 20rpx; border-radius: 16rpx; color: #34423f; background: #f5f8f7; font-size: 24rpx; word-break: break-all; }
-.log-head { display: flex; justify-content: space-between; }
-.clear { color: #087d70; font-size: 25rpx; }
-.log-line { display: block; padding: 8rpx 0; color: #4a5754; font-family: Menlo, monospace; font-size: 22rpx; word-break: break-all; }
+.home-page { padding-top: 12rpx; }
+.hero { display:flex; align-items:center; justify-content:space-between; padding:22rpx 4rpx 34rpx; }
+.hero-title { font-size:40rpx; line-height:54rpx; font-weight:700; }.hero-subtitle { margin-top:7rpx; color:#87928d; font-size:24rpx; }
+.language { padding:18rpx 22rpx; border-radius:20rpx; background:#e1f3eb; color:#0c9468; font-size:24rpx; font-weight:650; }
+.unbound-card { display:flex; align-items:center; min-height:142rpx; padding:28rpx; box-sizing:border-box; border:2rpx dashed #b9c8c1; border-radius:26rpx; background:rgba(255,255,255,.7); }
+.unbound-icon { display:flex; align-items:center; justify-content:center; width:72rpx; height:72rpx; border-radius:50%; background:#e2f3ec; color:#0c9b6c; font-size:42rpx; }.unbound-content { flex:1; margin-left:24rpx; }.unbound-title { font-size:30rpx; font-weight:620; }.unbound-subtitle { margin-top:8rpx; color:#8a958f; font-size:23rpx; }
+.health-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18rpx; }.health-card { min-height:238rpx; padding:24rpx; box-sizing:border-box; border-radius:24rpx; background:#fff; box-shadow:0 8rpx 28rpx rgba(25,60,45,.05); }.health-top { display:flex; align-items:center; justify-content:space-between; }.health-icon { display:flex; align-items:center; justify-content:center; width:54rpx; height:54rpx; border-radius:17rpx; background:#e7f5ef; color:#0b9467; font-size:22rpx; font-weight:650; }.health-arrow { color:#bdc5c1; font-size:36rpx; }.health-title { margin-top:18rpx; color:#53605a; font-size:25rpx; }.health-value { overflow:hidden; margin-top:7rpx; font-size:31rpx; line-height:42rpx; font-weight:650; text-overflow:ellipsis; white-space:nowrap; }.health-time { margin-top:6rpx; color:#9aa39f; font-size:21rpx; }
+.sync-progress { overflow:hidden; height:6rpx; margin:-12rpx 0 20rpx; border-radius:6rpx; background:#dfe9e4; }.sync-progress-bar { height:100%; border-radius:6rpx; background:#0c9b6c; }
 </style>
