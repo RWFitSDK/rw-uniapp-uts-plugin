@@ -883,8 +883,7 @@ function reportFromNative(item: SportResultBean): WorkoutReport {
   if (end <= 0 && start > 0) end = start + item.getExerciseTime()
   return {
     startTime: start, endTime: end, date: workoutDate(start), sportType: item.getWorkModel(), duration: item.getExerciseTime(),
-    // WORKOUT3 is still raw 0.1 cal in the bundled Android SDK.
-    step: item.getStep().toDouble(), distance: item.getDistance().toDouble(), calorie: Math.floor(item.getCalorie().toDouble() / 10),
+    step: item.getStep().toDouble(), distance: item.getDistance().toDouble(), calorie: item.getCalorie().toDouble(),
     height: item.getHeight(), pressure: item.getBarometricPressure(), cadence: item.getCadence(),
     speed: JavaFloat.intBitsToFloat(JavaInteger.reverseBytes(item.getSpeed())).toDouble(), pace: item.getPace(),
     averageHeartRate: item.getAverageHr(), maxHeartRate: item.getMaxHr(), minHeartRate: item.getMinHr(),

@@ -588,8 +588,7 @@ export const setWorkoutRealtimeEnabled: SetWorkoutRealtimeEnabled = function(opt
     removeWorkoutRealtime = RwBleSdk.onSportDataPush((bean: SportDataPushBean): void => {
       workoutRealtimeListener?.({
         duration: bean.activityTime, steps: bean.activitySteps,
-        // The bundled HarmonyOS SDK exposes the protocol's raw 0.1 cal value.
-        distance: bean.activityDistance, calorie: Math.floor(bean.activityCalorie / 10),
+        distance: bean.activityDistance, calorie: bean.activityCalorie,
         heartRate: bean.activityHr, dataType: 0x0223
       } as WorkoutRealtimeData)
     })
@@ -614,8 +613,7 @@ function workoutReport(bean: SportResultBean): WorkoutReport {
   return {
     startTime: bean.startTime, endTime: bean.endTime ?? bean.startTime + bean.exerciseTime,
     date: dateText(bean.startTime), sportType: bean.workModel, duration: bean.exerciseTime,
-    // The bundled HarmonyOS SDK exposes WORKOUT3 calorie as raw 0.1 cal.
-    step: bean.step, distance: bean.distance, calorie: Math.floor(bean.calorie / 10),
+    step: bean.step, distance: bean.distance, calorie: bean.calorie,
     height: bean.height ?? 0, pressure: bean.barometricPressure ?? 0, cadence: bean.cadence ?? 0,
     speed: bean.speed ?? 0, pace: bean.pace ?? 0, averageHeartRate: bean.averageHr ?? 0,
     maxHeartRate: bean.maxHr ?? 0, minHeartRate: bean.minHr ?? 0,

@@ -112,9 +112,9 @@ callback。同步完成、失败或页面销毁且不再需要同步时，调用
   `floor(协议原始值 / 10)` 转换，UTS 层直接透传，不重复缩放。
 - `WorkoutState`：`sportType`、`controlType`；控制值 `1/2/3/4` 分别表示开始、
   继续、暂停、结束。
-- `WorkoutRealtimeData` 与 `WorkoutReport`：`calorie` 四端统一为整数 cal，等价于
-  `floor(WORKOUT 协议原始值 / 10)`。各原生 SDK 的当前换算位置不同，UTS 适配器
-  会按内置 SDK 版本补齐换算，但不会重复除以 10。
+- `WorkoutRealtimeData` 与 `WorkoutReport`：`calorie` 直接透传各端原生 SDK 的
+  返回值。WORKOUT 协议 `0.1 cal` 到对外单位的换算由原生 SDK 负责，UTS 适配层
+  不执行 `/10` 或其他缩放。
 - `WorkoutReport`：统一的起止时间、步数、距离、热量、心率、配速及明细数组。
 - `Alarm`：`alarmId`、`startHour`、`startMin`、`isOpen`、`repeats`。
 - `SensorRawPacket`：标准化的 PPG、ACC、Red、IR 与睡眠原始数组。

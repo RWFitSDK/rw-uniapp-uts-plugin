@@ -199,8 +199,7 @@ function workoutReport(report: any): WorkoutReport {
     duration: report.exerciseTime ?? 0,
     step: report.step ?? 0,
     distance: report.distance ?? 0,
-    // The bundled Mini Program SDK exposes WORKOUT3 calorie as raw 0.1 cal.
-    calorie: Math.floor((report.calorie ?? 0) / 10),
+    calorie: report.calorie ?? 0,
     height: 0,
     pressure: 0,
     cadence: report.cadence ?? 0,
