@@ -181,8 +181,8 @@ function promiseVoid(
   })
 }
 
-function resolveValue(successCallback: ((value: any) => void) | null, completeCallback: ((value: any) => void) | null, value: any): void {
-  successCallback?.(value); completeCallback?.(value)
+function resolveValue<T>(successCallback: ((value: T) => void) | null, completeCallback: ((value: any) => void) | null, value: T): void {
+  successCallback?.(value); completeCallback?.(value as any)
 }
 
 function jsonObject(value: any): UTSJSONObject {

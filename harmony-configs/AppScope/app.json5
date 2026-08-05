@@ -1,6 +1,7 @@
 {
   "app": {
-    "bundleName": "com.rw.sdk.harmonyos.demo",
+    // Must match the bundle name embedded in the HarmonyOS signing profile.
+    "bundleName": "com.rw.sdkdemo",
     "vendor": "rw",
     "versionCode": 200,
     "versionName": "0.2.0",

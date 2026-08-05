@@ -37,9 +37,9 @@
     },
     "app-harmony" : {
         "distribute" : {
-            "bundleName" : "",
-            "compatibleSdkVersion" : "5.0.0(12)",
-            "targetSdkVersion" : "5.0.0(12)",
+            "bundleName" : "com.rw.sdkdemo",
+            "compatibleSdkVersion" : "6.0.0(20)",
+            "targetSdkVersion" : "6.0.0(20)",
             "signingConfigs" : {}
         }
     },

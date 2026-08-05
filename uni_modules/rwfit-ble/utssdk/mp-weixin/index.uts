@@ -997,6 +997,103 @@ function timestampSeconds(value: any): number {
   return Math.floor(timestamp > 100000000000 ? timestamp / 1000 : timestamp)
 }
 
+function localDate(timestamp: number): string {
+  const date = new Date(timestamp > 100000000000 ? timestamp : timestamp * 1000)
+  const month = `${date.getMonth() + 1}`.padStart(2, '0')
+  const day = `${date.getDate()}`.padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
+/**
+ * The WeChat SDK exposes BLE_KEY_ACTIVITY_CURRENT_DAY and BLE_KEY_ACTIVITY as
+ * flat HealthRecord entries: one `steps-day-*` total plus `steps-hour-*`
+ * entries. The shared UTS contract uses one day object with nested items, so
+ * group the flat records before emitting them. Zero-step hours are retained.
+ */
+function normalizedStepRecords(records: Array<any>): Array<UTSJSONObject> {
+  const days: Map<string, UTSJSONObject> = new Map()
+  const datesWithTotal: Set<string> = new Set()
+
+  records.forEach((record: any): void => {
+    const detail = (record.detail ?? {}) as UTSJSONObject
+    const recordTime = timestampSeconds(record.measuredAt ?? 0)
+    const date = `${detail['date'] ?? ''}` || localDate(recordTime)
+    let value = days.get(date)
+    if (value == null) {
+      value = {
+        time: recordTime,
+        date,
+        totalSteps: 0,
+        totalCalorie: 0,
+        totalDistance: 0,
+        activityDataInterval: detail['activityDataInterval'] ?? 60,
+        items: []
+      } as UTSJSONObject
+      days.set(date, value)
+    }
+
+    const id = `${record.id ?? ''}`
+    const source = `${detail['source'] ?? ''}`
+    const rawItems = (detail['items'] ?? []) as Array<any>
+    const isDayTotal = id.startsWith('steps-day-') || source == 'todayTotal' || rawItems.length > 0
+
+    if (isDayTotal) {
+      datesWithTotal.add(date)
+      value['time'] = recordTime
+      value['totalSteps'] = Number(record.value ?? 0)
+      value['totalCalorie'] = Number(detail['calorie'] ?? detail['totalCalorie'] ?? 0)
+      value['totalDistance'] = Number(detail['distance'] ?? detail['totalDistance'] ?? 0)
+      value['activityDataInterval'] = Number(detail['activityDataInterval'] ?? 60)
+    } else {
+      const items = value['items'] as Array<UTSJSONObject>
+      items.push({
+        time: recordTime,
+        index: detail['slot'] ?? items.length,
+        steps: Number(record.value ?? 0),
+        calorie: Number(detail['calorie'] ?? 0),
+        distance: Number(detail['distance'] ?? 0)
+      } as UTSJSONObject)
+    }
+
+    if (rawItems.length > 0) {
+      const items = value['items'] as Array<UTSJSONObject>
+      rawItems.forEach((item: any, index: number): void => {
+        items.push({
+          time: timestampSeconds(item.measuredAt ?? item.timestamp ?? item.time ?? 0),
+          index: item.index ?? item.slot ?? index,
+          steps: Number(item.steps ?? item.step ?? 0),
+          calorie: Number(item.calorie ?? 0),
+          distance: Number(item.distance ?? 0)
+        } as UTSJSONObject)
+      })
+    }
+  })
+
+  const result: Array<UTSJSONObject> = []
+  days.forEach((day: UTSJSONObject, date: string): void => {
+    const source = day['items'] as Array<UTSJSONObject>
+    const unique: Map<string, UTSJSONObject> = new Map()
+    source.forEach((item: UTSJSONObject): void => {
+      const key = `${item['time'] ?? 0}:${item['index'] ?? 0}`
+      unique.set(key, item)
+    })
+    const items = Array.from(unique.values()).sort((first: UTSJSONObject, second: UTSJSONObject): number =>
+      Number(first['time'] ?? 0) - Number(second['time'] ?? 0))
+    day['items'] = items
+    if (!datesWithTotal.has(date)) {
+      day['totalSteps'] = items.reduce((total: number, item: UTSJSONObject): number =>
+        total + Number(item['steps'] ?? 0), 0)
+      day['totalCalorie'] = items.reduce((total: number, item: UTSJSONObject): number =>
+        total + Number(item['calorie'] ?? 0), 0)
+      day['totalDistance'] = items.reduce((total: number, item: UTSJSONObject): number =>
+        total + Number(item['distance'] ?? 0), 0)
+    }
+    result.push(day)
+  })
+  return result.sort((first: UTSJSONObject, second: UTSJSONObject): number =>
+    Number(second['time'] ?? 0) - Number(first['time'] ?? 0))
+}
+
 function recordDay(type: string, record: any): UTSJSONObject {
   const detail = (record.detail ?? {}) as UTSJSONObject
   const time = Math.floor((record.measuredAt ?? Date.now()) / 1000)
@@ -1038,7 +1135,10 @@ function recordDay(type: string, record: any): UTSJSONObject {
 
 function normalizedSyncRecords(nativeType: string, records: Array<any>): SyncResult {
   const type = syncType(nativeType)
-  return { type, data: records.map((record: any): UTSJSONObject => recordDay(type, record)) } as SyncResult
+  const data = type == 'step'
+    ? normalizedStepRecords(records)
+    : records.map((record: any): UTSJSONObject => recordDay(type, record))
+  return { type, data } as SyncResult
 }
 
 export const syncAllHealthData: SyncAllHealthData = function(options: VoidOptions): void {

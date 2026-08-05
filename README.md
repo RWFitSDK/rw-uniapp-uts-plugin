@@ -5,6 +5,16 @@ HarmonyOS NEXT, and WeChat Mini Program.
 
 [License](LICENSE)
 
+## Demo preview
+
+<p align="center">
+  <img src=".github/assets/IMG_0381.PNG" alt="RWFIT Health home screen showing health data tiles" width="300" />
+  &nbsp;&nbsp;
+  <img src=".github/assets/IMG_0382.PNG" alt="Device screen showing firmware info and device functions" width="300" />
+</p>
+
+<p align="center"><sub>Left: Home &mdash; health data overview. Right: Device &mdash; firmware info and device functions.</sub></p>
+
 ## Platforms
 
 | Platform | Requirement | SDK |
