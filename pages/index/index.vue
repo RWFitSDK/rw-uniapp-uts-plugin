@@ -52,11 +52,16 @@ function latestValue(state, definition) {
   const list = state.health[definition.type]
   if (!Array.isArray(list) || !list.length) return null
   const record = list.slice().sort((a, b) => timeOf(b) - timeOf(a))[0]
+  // Day totals (totalSteps, totalCount, duration, ...) live on the record
+  // itself; the per-interval items[] entries use different field names
+  // (e.g. "steps"/"count"), so these two types must read the record directly.
+  if (definition.type === 'step') return record && record.totalSteps != null ? record.totalSteps : null
+  if (definition.type === 'muslimCount') return record && record.totalCount != null ? record.totalCount : null
+  if (definition.type === 'sleep') return record && record.duration != null ? `${Math.round(Number(record.duration))} min` : null
   const items = record && Array.isArray(record.items) ? record.items : []
   const item = items.length ? items.slice().sort((a, b) => timeOf(b) - timeOf(a))[0] : record
-  const keys = { step: 'totalSteps', hr: 'hr', bo: 'bloodOxy', hrv: 'hrv', pressure: 'pressure', bloodSugar: 'bloodSugar', temp: 'temp', muslimCount: 'totalCount' }
   if (definition.type === 'bp') return item && item.systolic != null ? `${item.systolic}/${item.diastolic || 0}` : null
-  if (definition.type === 'sleep') return record && record.duration != null ? `${Math.round(Number(record.duration))} min` : null
+  const keys = { hr: 'hr', bo: 'bloodOxy', hrv: 'hrv', pressure: 'pressure', bloodSugar: 'bloodSugar', temp: 'temp' }
   const key = keys[definition.type]
   return item && key && item[key] != null ? item[key] : null
 }
@@ -78,7 +83,13 @@ export default {
       await ensureDeviceReady()
       await syncHealth()
       uni.showToast({ title: this.locale === 'zh' ? '同步完成' : 'Sync complete', icon: 'success' })
-    } catch (error) { uni.showToast({ title: error.errMsg || error.message || String(error), icon: 'none' }) }
+    } catch (error) {
+      const code = error && (error.code != null ? error.code : error.errCode)
+      const fallback = this.locale === 'zh' ? '健康数据同步失败' : 'Health data sync failed'
+      const suffix = code != null ? ` (code: ${code})` : ''
+      const message = error && (error.errMsg || error.message)
+      uni.showToast({ title: message || `${fallback}${suffix}`, icon: 'none' })
+    }
     finally { uni.stopPullDownRefresh() }
   },
   methods: {

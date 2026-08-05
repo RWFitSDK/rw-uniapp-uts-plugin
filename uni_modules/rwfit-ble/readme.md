@@ -48,6 +48,20 @@ Android 和 iOS 集成了原生依赖，请按 HBuilderX 提示制作并使用 U
 已经拒绝并禁止再次询问时，需要引导其前往系统设置重新授权；微信小程序的系统
 蓝牙授权应使用真机调试验证。
 
+微信小程序宿主还需在 `manifest.json` 的 `mp-weixin` 节点声明授权用途：
+
+```json
+"permission": {
+  "scope.userLocation": {
+    "desc": "部分手机系统需要定位权限才能扫描附近的蓝牙设备"
+  }
+}
+```
+
+`scope.bluetooth` 由插件通过 `wx.authorize` 申请，不能写入微信
+`app.json.permission`。插件默认只申请蓝牙权限；仅当微信扫描接口明确返回定位
+权限错误时，才申请定位权限并自动重试一次扫描。
+
 ## 快速接入
 
 持续事件应在扫描、连接前注册：
@@ -119,17 +133,17 @@ callback；`offSync*` 只取消各自的 UTS 事件接收。
 }
 ```
 
-公共错误包含 `errCode`、`errMsg` 和可选的原生错误码 `nativeCode`。当前平台或
-设备不支持的能力统一返回 `9201007`，不以空操作或空结果冒充成功。
+公共错误包含 `errCode`、`errMsg` 和可选的原生错误码 `nativeCode`。带
+`fail/complete` 的命令型 API 在当前平台或设备不支持时统一返回 `9201007`，不以
+空操作或空结果冒充成功。事件注册没有错误回调；`onCallControl` 仅 Android、
+HarmonyOS 有原生事件源，在 iOS、微信小程序上为空订阅且不会产生事件。
 
-完整公共类型以 `utssdk/interface.uts` 为准；方法、字段、事件和错误说明见仓库
-[中文 API 契约](../../docs/api-contract_zh.md)。
+完整公共类型以 `utssdk/interface.uts` 为准。
 
 ## 版本
 
-- 插件版本：`0.2.0`
+- 插件版本：`0.0.1`
 - 原生 SDK 发布族：`RW_SDK_V2.0.0_20260724`
 - HBuilderX：`5.15.0` 或更高版本
 
-仓库说明：[README](../../README.md) · [中文说明](../../README.zh-CN.md) ·
-[License](../../LICENSE)
+仓库说明：[README](../../README.md) · [License](../../LICENSE)

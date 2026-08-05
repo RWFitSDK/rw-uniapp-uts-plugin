@@ -22,8 +22,8 @@
 import { getLocale } from '@/common/locale.js'
 import { subscribe, scan, stop, connectDevice } from '@/common/rwfit.js'
 const copy = {
-  zh:{ searching:'正在搜索附近设备',paused:'搜索已暂停',tip:'请保持戒指电量充足并靠近手机',seconds:' 秒',stop:'停止搜索',restart:'重新搜索',found:'发现的设备',count:'台',unnamed:'未命名设备',unavailable:'未从广播获取',empty:'暂未发现设备',emptyTip:'确认戒指未被其他手机连接，下拉或点击重新搜索。',strong:'信号强',good:'信号良好',weak:'信号较弱',binding:'连接并初始化',success:'绑定成功',failed:'连接失败'},
-  en:{ searching:'Searching nearby devices',paused:'Search paused',tip:'Keep the ring charged and close to the phone',seconds:' s',stop:'Stop search',restart:'Search again',found:'Devices found',count:'devices',unnamed:'Unnamed device',unavailable:'Not in advertisement',empty:'No device found',emptyTip:'Make sure the ring is not connected to another phone, then search again.',strong:'Strong',good:'Good',weak:'Weak',binding:'Connecting',success:'Device bound',failed:'Connection failed'}
+  zh:{ searching:'正在搜索附近设备',paused:'搜索已暂停',tip:'请保持戒指电量充足并靠近手机',seconds:' 秒',stop:'停止搜索',restart:'重新搜索',found:'发现的设备',count:'台',unnamed:'未命名设备',unavailable:'未从广播获取',empty:'暂未发现设备',emptyTip:'确认戒指未被其他手机连接，下拉或点击重新搜索。',strong:'信号强',good:'信号良好',weak:'信号较弱',binding:'连接并初始化',success:'绑定成功',failed:'连接失败',permissionTitle:'需要权限',permissionTip:'扫描附近的蓝牙设备需要允许小程序及微信使用蓝牙和定位权限，请前往设置开启后重新扫描。',openSettings:'去设置',cancel:'取消'},
+  en:{ searching:'Searching nearby devices',paused:'Search paused',tip:'Keep the ring charged and close to the phone',seconds:' s',stop:'Stop search',restart:'Search again',found:'Devices found',count:'devices',unnamed:'Unnamed device',unavailable:'Not in advertisement',empty:'No device found',emptyTip:'Make sure the ring is not connected to another phone, then search again.',strong:'Strong',good:'Good',weak:'Weak',binding:'Connecting',success:'Device bound',failed:'Connection failed',permissionTitle:'Permission required',permissionTip:'Scanning nearby BLE devices requires Bluetooth and location access for the Mini Program and WeChat. Enable them in Settings, then scan again.',openSettings:'Open settings',cancel:'Cancel'}
 }
 export default {
   data(){ return { locale:getLocale(), devices:[], scanning:false, remaining:0, connecting:'', error:'' } },
@@ -35,7 +35,24 @@ export default {
     applyState(state){ this.devices=state.devices.slice(); this.scanning=state.scanning; this.error=state.error; if(!state.scanning)this.clearCountdown() },
     keyOf(device){ return device.uuid||device.deviceId||device.mac },
     signal(device){ const value=Number(device.rssi); return value>=-55?this.text.strong:value>=-72?this.text.good:this.text.weak },
-    async beginScan(){ this.startCountdown(); try{ await scan() }catch(error){ this.clearCountdown(); uni.showToast({title:error.errMsg||String(error),icon:'none'}) } },
+    async beginScan(){ this.startCountdown(); try{ await scan() }catch(error){ this.clearCountdown(); if(!await this.guidePermission(error))uni.showToast({title:error.errMsg||String(error),icon:'none'}) } },
+    async guidePermission(error){
+      if(Number(error&&error.errCode)!==9201003)return false
+      // #ifdef MP-WEIXIN
+      const confirmed=await new Promise(resolve=>uni.showModal({title:this.text.permissionTitle,content:this.text.permissionTip,confirmText:this.text.openSettings,cancelText:this.text.cancel,success:result=>resolve(!!result.confirm),fail:()=>resolve(false)}))
+      if(!confirmed)return true
+      try{
+        const setting=wx.getAppAuthorizeSetting()
+        const hostDenied=setting.locationAuthorized==='denied'||setting.bluetoothAuthorized==='denied'
+        if(hostDenied&&typeof wx.openAppAuthorizeSetting==='function')wx.openAppAuthorizeSetting({})
+        else wx.openSetting({})
+      }catch(_error){ wx.openSetting({}) }
+      return true
+      // #endif
+      // #ifndef MP-WEIXIN
+      return false
+      // #endif
+    },
     stopScan(){ this.clearCountdown(); stop().catch(()=>undefined) },
     startCountdown(){ this.clearCountdown(); this.remaining=10; this.countdown=setInterval(()=>{this.remaining=Math.max(0,this.remaining-1);if(!this.remaining)this.clearCountdown()},1000) },
     clearCountdown(){ if(this.countdown){clearInterval(this.countdown);this.countdown=null}if(!this.scanning)this.remaining=0 },

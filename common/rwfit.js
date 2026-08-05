@@ -1,6 +1,6 @@
 import {
-  initialize, getSdkVersion, getPluginVersion, startScan, stopScan, connect, reconnect, disconnect,
-  getPower, getFirmwareVersion, getFunctionList, unbind,
+  initialize, getSdkVersion, getPluginVersion, startScan, stopScan, connect, reconnect, disconnect, isConnected,
+  getPower, getFirmwareVersion, getFunctionList, unbind, iosSetBindedStatus,
   getTimedHeartRate, getTimedBloodOxygen, getTimedHRV, getTimedStress, getTimedBloodSugar,
   getTimedBloodPressure, getTimedBodyTemperature, getTimedPPG,
   setTimedHeartRate, setTimedBloodOxygen, setTimedHRV, setTimedStress, setTimedBloodSugar,
@@ -76,6 +76,10 @@ let eventsBound = false
 let initPromise = null
 let syncResolve = null
 let syncReject = null
+// Per-type record buffers for the health types received during the current
+// sync session; see onSyncResult for why these need to be merged rather than
+// overwritten outright. Reset at the start of each syncHealth() call.
+let pendingHealthBatches = {}
 
 export function snapshot() { return state }
 
@@ -95,6 +99,26 @@ function log(message) {
   state.logs.unshift(`[${new Date().toLocaleTimeString()}] ${message}`)
   if (state.logs.length > 80) state.logs.length = 80
   notify()
+}
+
+function isIosApp() {
+  // APP-IOS is not a valid conditional target in ordinary uni-app JavaScript;
+  // APP-PLUS contains both Android and iOS, so distinguish them at runtime.
+  // #ifdef APP-PLUS
+  return typeof plus !== 'undefined' && plus.os != null && plus.os.name === 'iOS'
+  // #endif
+  // #ifndef APP-PLUS
+  return false
+  // #endif
+}
+
+// iOS-only: DHBleCentralManager keeps its own auto-reconnect loop and only runs
+// it while binded=true. Other platforms reconnect explicitly via reconnect().
+function setIosBindedStatus(isBinded) {
+  if (!isIosApp()) return Promise.resolve()
+  return invoke(iosSetBindedStatus, { isBinded }).catch(error => {
+    if (Number(error && error.errCode) !== 9201007) throw error
+  })
 }
 
 export function invoke(command, payload = {}) {
@@ -124,22 +148,29 @@ function bindEvents() {
   })
   onScanFinish(() => { state.scanning = false; log('rwfit:scanFinish') })
   onConnectState(event => {
+    console.log(`[RWFIT][iOS][callback][business] connectState state=${event.state} uuid=${event.uuid || ''} reason=${event.reason || ''}`)
     state.connectionState = event.state
     state.connected = event.state === 'connected'
     if (!state.connected) state.ready = false
     log(`rwfit:connectState ${event.state}${event.reason ? ` (${event.reason})` : ''}`)
   })
   onFunctionMenu(menu => {
+    console.log(`[RWFIT][iOS][callback][business] functionMenu uuid=${menu.uuid || ''}`)
     state.connected = true
     state.ready = true
     state.connectionState = 'connected'
     state.functionMenu = menu.raw
     state.boundDevice = { ...(state.boundDevice || {}), name: menu.name, mac: menu.mac, uuid: menu.uuid, supportMenu: menu.raw }
     uni.setStorageSync('rwfit-saved-device', state.boundDevice)
+    // Persisted locally: on iOS this is the point where the native SDK should
+    // resume auto-reconnecting after the app is relaunched.
+    setIosBindedStatus(true)
+      .then(() => console.log(`[RWFIT][iOS][callback][business] binded UUID persisted=${menu.uuid || ''}`))
+      .catch(error => log(`rwfit:iosSetBindedStatus ${error && error.errMsg}`))
     log('rwfit:functionMenu ready')
   })
   onRealtimeData(data => {
-    const byType = { 1: 'hr', 3: 'bo', 4: 'bp', 8: 'pressure', 9: 'bloodSugar', 13: 'hrv' }
+    const byType = { 1: 'hr', 3: 'bo', 4: 'bp', 8: 'pressure', 9: 'bloodSugar', 10: 'muslimCount', 13: 'hrv' }
     const type = byType[data.dataType] || state.measuringType
     if (type) state.realtime[type] = { ...data, receivedAt: Date.now() }
     notify()
@@ -148,7 +179,22 @@ function bindEvents() {
   onWorkoutRealtimeData(data => { state.workoutRealtime = data; notify() })
   onSyncProgress(progress => { state.healthSyncProgress = Number(progress); notify() })
   onSyncResult(result => {
-    state.health[result.type] = result.data
+    // Android/HarmonyOS deliver each health type exactly once per sync, so
+    // overwriting state.health[type] is safe there. iOS's startDataSyncing
+    // instead streams mixed-type batches through one callback and this
+    // bridge emits a separate syncResult per batch per type - a second
+    // batch for the same type (e.g. "step") would otherwise wipe out the
+    // first one's days instead of adding to them. Merge-by-record-key within
+    // the current sync session so multi-batch platforms accumulate correctly
+    // while single-shot platforms are unaffected (nothing to merge with).
+    const incoming = Array.isArray(result.data) ? result.data : []
+    const pending = pendingHealthBatches[result.type] || (pendingHealthBatches[result.type] = new Map())
+    incoming.forEach(record => {
+      const key = record && (record.date || record.time || record.timestamp || record.timestampSec)
+      if (key == null) { pending.set(Symbol(), record); return }
+      pending.set(key, record)
+    })
+    state.health[result.type] = Array.from(pending.values())
     uni.setStorageSync('rwfit-health-data', state.health)
     notify()
   })
@@ -167,6 +213,7 @@ function bindEvents() {
   onSyncError(error => {
     state.healthSyncing = false
     const reject = syncReject; syncResolve = null; syncReject = null
+    console.log(`[RWFIT][sync][error] ${JSON.stringify(error)}`)
     log(`rwfit:syncError ${JSON.stringify(error)}`)
     if (reject) reject(error)
   })
@@ -188,12 +235,17 @@ export function ensureInitialized() {
   if (state.initialized) return Promise.resolve()
   if (initPromise) return initPromise
   bindEvents()
+  console.log(`[RWFIT][iOS][callback][business] initialize requested savedUuid=${state.boundDevice && state.boundDevice.uuid ? state.boundDevice.uuid : ''}`)
   initPromise = invoke(initialize).then(() => {
     state.initialized = true
+    console.log('[RWFIT][iOS][callback][business] initialize success')
     log('RWFIT SDK initialized')
     return Promise.all([
       invoke(getSdkVersion).then(value => { state.sdkVersion = value }),
-      invoke(getPluginVersion).then(value => { state.pluginVersion = value })
+      invoke(getPluginVersion).then(value => { state.pluginVersion = value }),
+      invoke(isConnected).then(value => {
+        console.log(`[RWFIT][iOS][callback][business] nativeConnected=${value}`)
+      })
     ])
   }).catch(error => {
     initPromise = null
@@ -228,13 +280,12 @@ export async function connectDevice(device) {
   return invoke(connect, { device })
 }
 
-export async function reconnectDevice() {
+async function requestReconnect() {
   await ensureInitialized()
   return invoke(reconnect, state.boundDevice ? { device: state.boundDevice } : {})
 }
 
-export async function ensureDeviceReady(timeoutMs = 15000) {
-  if (!state.boundDevice) throw new Error('No RWFIT device is bound')
+function waitForDeviceReady(timeoutMs = 15000, reconnectIfNeeded = false) {
   if (state.ready) return
   return new Promise((resolve, reject) => {
     let timer = null
@@ -249,13 +300,33 @@ export async function ensureDeviceReady(timeoutMs = 15000) {
     }
     listeners.push(listener)
     timer = setTimeout(() => { cleanup(); reject(new Error('RWFIT device readiness timed out')) }, timeoutMs)
-    if (!state.connected) reconnectDevice().catch(error => { cleanup(); reject(error) })
+    if (reconnectIfNeeded && !state.connected) requestReconnect().catch(error => { cleanup(); reject(error) })
   })
+}
+
+export async function reconnectDevice() {
+  if (!state.boundDevice) throw new Error('No RWFIT device is bound')
+  await requestReconnect()
+  // iOS native SDK owns its auto-reconnect lifecycle. Submitting reconnect is
+  // sufficient here; the UI continues to follow native state events.
+  if (isIosApp()) return
+  // Android, HarmonyOS and WeChat only complete the Demo reconnect flow after
+  // the function-menu callback marks the device ready.
+  return waitForDeviceReady()
+}
+
+export async function ensureDeviceReady(timeoutMs = 15000) {
+  if (!state.boundDevice) throw new Error('No RWFIT device is bound')
+  if (state.ready) return
+  return waitForDeviceReady(timeoutMs, true)
 }
 
 export async function disconnectDevice() { return invoke(disconnect) }
 
 export async function unbindDevice() {
+  // Clear the iOS auto-reconnect flag first so a native reconnect cannot race
+  // with disconnect()/unbind() below; harmless no-op on other platforms.
+  await setIosBindedStatus(false)
   try { await invoke(unbind) }
   catch (error) {
     if (Number(error && error.errCode) !== 9201007) throw error
@@ -267,7 +338,7 @@ export async function unbindDevice() {
 
 export function syncHealth() {
   if (state.healthSyncing) return Promise.reject(new Error('sync in progress'))
-  state.healthSyncing = true; state.healthSyncProgress = 0; notify()
+  state.healthSyncing = true; state.healthSyncProgress = 0; pendingHealthBatches = {}; notify()
   return new Promise((resolve, reject) => {
     syncResolve = resolve; syncReject = reject
     invoke(syncAllHealthData).catch(error => {

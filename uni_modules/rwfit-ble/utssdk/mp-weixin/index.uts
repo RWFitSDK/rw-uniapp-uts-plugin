@@ -40,7 +40,7 @@ import type {
   OffSensorRawData, OnSensorRawStopped, OffSensorRawStopped
 } from '../interface.uts'
 
-const PLUGIN_VERSION = '0.2.0'
+const PLUGIN_VERSION = '0.0.1'
 let initialized = false
 let connected = false
 let client: RingSdk | null = null
@@ -66,7 +66,6 @@ let syncErrorListener: ((error: UTSJSONObject) => void) | null = null
 let otaProgressListener: ((progress: number) => void) | null = null
 let otaFinishListener: ((result: OtaResult) => void) | null = null
 let touchEventListener: ((event: TouchEvent) => void) | null = null
-let callControlListener: ((event: CallControlEvent) => void) | null = null
 let healthAlertListener: ((event: HealthAlertEvent) => void) | null = null
 let heartRateCalibrationListener: ((result: HeartRateCalibrationResult) => void) | null = null
 let sensorRawListener: ((packet: SensorRawPacket) => void) | null = null
@@ -80,7 +79,7 @@ function sdkError(value: any, message: string): RwfitFailImpl {
   const nativeCode = typeof value?.errCode === 'number' ? value.errCode : undefined
   const detail = `${value?.message ?? value?.errMsg ?? value ?? ''}`
   const lower = detail.toLowerCase()
-  if (lower.includes('auth') || lower.includes('permission') || lower.includes('authorize')) {
+  if (value?.state == 3 || lower.includes('auth') || lower.includes('permission') || lower.includes('authorize')) {
     return new RwfitFailImpl(9201003, `${message}: ${detail}`, nativeCode)
   }
   if (nativeCode == 10001 || nativeCode == 10009) {
@@ -97,6 +96,86 @@ function sdkError(value: any, message: string): RwfitFailImpl {
 
 function failOptions(failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any | null) => void) | null, value: any, message: string): void {
   const error = sdkError(value, message); failCallback?.(error); completeCallback?.(error)
+}
+
+function authorizeBluetooth(successCallback: () => void, failCallback: (error: any) => void): void {
+  wx.authorize({
+    scope: 'scope.bluetooth',
+    success: (result: any): void => {
+      successCallback()
+    },
+    fail: (error: any): void => {
+      failCallback(error)
+    }
+  })
+}
+
+function authorizeLocation(successCallback: () => void, failCallback: (error: any) => void): void {
+  let hostLocationAuthorization = ''
+  try { hostLocationAuthorization = wx.getAppAuthorizeSetting().locationAuthorized }
+  catch (_error) {}
+  if (hostLocationAuthorization == 'denied') {
+    failCallback({
+      errCode: -1,
+      errMsg: 'WeChat location permission is denied in system settings; enable it and scan again'
+    })
+    return
+  }
+  wx.authorize({
+    scope: 'scope.userLocation',
+    success: (result: any): void => {
+      successCallback()
+    },
+    fail: (error: any): void => {
+      failCallback(error)
+    }
+  })
+}
+
+function isLocationPermissionError(error: any): boolean {
+  const detail = `${error?.message ?? error?.errMsg ?? error ?? ''}`.toLowerCase()
+  // Some WeChat versions return the misspelled text "locaiton permission".
+  return (detail.includes('location') || detail.includes('locaiton')) &&
+    (detail.includes('permission') || detail.includes('auth') || detail.includes('denied'))
+}
+
+function openBluetoothAdapter(options: VoidOptions): void {
+  wx.openBluetoothAdapter({
+    success: (result: any): void => {
+      initialized = true; bindLifecycle(); succeed(options.success, options.complete)
+    },
+    fail: (error: any): void => {
+      failOptions(options.fail, options.complete, error, 'Bluetooth adapter initialization failed')
+    }
+  })
+}
+
+function beginScan(options: VoidOptions, canRequestLocation: boolean): void {
+  RingSdk.startScan({
+    timeoutMs: 10000,
+    onDevices: devices => devices.forEach(device => scanResultListener?.(fromScan(device)))
+  }).then(session => {
+    scanStarting = false
+    scanSession = session
+    session.finished.then(() => {
+      if (scanSession == session) scanSession = null
+      scanFinishListener?.()
+    }).catch(error => console.error(`RWFIT scan finish: ${error}`))
+    succeed(options.success, options.complete)
+  }).catch(error => {
+    if (canRequestLocation && isLocationPermissionError(error)) {
+      authorizeLocation(
+        (): void => beginScan(options, false),
+        (authorizationError: any): void => {
+          scanStarting = false
+          failOptions(options.fail, options.complete, authorizationError, 'Location permission denied')
+        }
+      )
+      return
+    }
+    scanStarting = false
+    failOptions(options.fail, options.complete, error, 'scan failed')
+  })
 }
 
 function ensureClient(options: any): boolean {
@@ -174,6 +253,7 @@ const healthDataTypes: UTSJSONObject = {
   bloodPressure: 4,
   stress: 8,
   bloodSugar: 9,
+  muslimCount: 10,
   hrv: 13
 }
 
@@ -391,14 +471,10 @@ function connectDevice(device: BleDevice, successCallback?: () => void, failCall
 
 export const initialize: Initialize = function(options: VoidOptions): void {
   if (initialized) { succeed(options.success, options.complete); return }
-  wx.openBluetoothAdapter({
-    success: (): void => {
-      initialized = true; bindLifecycle(); succeed(options.success, options.complete)
-    },
-    fail: (error: any): void => {
-      failOptions(options.fail, options.complete, error, 'Bluetooth adapter initialization failed')
-    }
-  })
+  authorizeBluetooth(
+    (): void => openBluetoothAdapter(options),
+    (error: any): void => failOptions(options.fail, options.complete, error, 'Bluetooth permission denied')
+  )
 }
 
 export const getSdkVersion: GetSdkVersion = function(options: StringResultOptions): void {
@@ -419,21 +495,13 @@ export const startScan: StartScan = function(options: VoidOptions): void {
     options.fail?.(error); options.complete?.(error); return
   }
   scanStarting = true
-  RingSdk.startScan({
-    timeoutMs: 10000,
-    onDevices: devices => devices.forEach(device => scanResultListener?.(fromScan(device)))
-  }).then(session => {
-    scanStarting = false
-    scanSession = session
-    session.finished.then(() => {
-      if (scanSession == session) scanSession = null
-      scanFinishListener?.()
-    }).catch(error => console.error(`RWFIT scan finish: ${error}`))
-    succeed(options.success, options.complete)
-  }).catch(error => {
-    scanStarting = false
-    failOptions(options.fail, options.complete, error, 'scan failed')
-  })
+  authorizeBluetooth(
+    (): void => beginScan(options, true),
+    (error: any): void => {
+      scanStarting = false
+      failOptions(options.fail, options.complete, error, 'Bluetooth permission denied')
+    }
+  )
 }
 
 export const stopScan: StopScan = function(options: VoidOptions): void {
@@ -780,7 +848,7 @@ export const getAlarm: GetAlarm = function(options: AlarmListResultOptions): voi
 
 export const setAlarm: SetAlarm = function(options: SetAlarmOptions): void {
   if (!ensureClient(options)) return
-  const alarms = (options.alarms as Array<Alarm>).map((item: Alarm) => ({
+  const alarms = options.alarms.map((item: any) => ({
     alarmId: item.alarmId,
     enabled: item.isOpen,
     repeatDays: item.repeats,
@@ -1062,8 +1130,11 @@ export const onOtaFinish: OnOtaFinish = function(callback: (result: OtaResult) =
 export const offOtaFinish: OffOtaFinish = function(): void { otaFinishListener = null }
 export const onTouchEvent: OnTouchEvent = function(callback: (event: TouchEvent) => void): void { touchEventListener = callback }
 export const offTouchEvent: OffTouchEvent = function(): void { touchEventListener = null }
-export const onCallControl: OnCallControl = function(callback: (event: CallControlEvent) => void): void { callControlListener = callback }
-export const offCallControl: OffCallControl = function(): void { callControlListener = null }
+// WeChat SDK has no call-control event source. Event registration deliberately
+// remains a safe no-op because the shared on* contract has no failure callback;
+// the command-style controlPhone API reports 9201007 instead.
+export const onCallControl: OnCallControl = function(_callback: (event: CallControlEvent) => void): void {}
+export const offCallControl: OffCallControl = function(): void {}
 export const onHealthAlert: OnHealthAlert = function(callback: (event: HealthAlertEvent) => void): void { healthAlertListener = callback }
 export const offHealthAlert: OffHealthAlert = function(): void { healthAlertListener = null }
 export const onHeartRateCalibration: OnHeartRateCalibration = function(callback: (result: HeartRateCalibrationResult) => void): void { heartRateCalibrationListener = callback }

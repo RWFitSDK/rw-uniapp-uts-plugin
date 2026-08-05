@@ -154,7 +154,7 @@ import type {
   OffSensorRawData, OnSensorRawStopped, OffSensorRawStopped
 } from '../interface.uts'
 
-const PLUGIN_VERSION = '0.2.0'
+const PLUGIN_VERSION = '0.0.1'
 let initialized = false
 let ready = false
 let scanResultListener: ((device: BleDevice) => void) | null = null
@@ -423,6 +423,7 @@ export const initialize: Initialize = function(options: VoidOptions): void {
       ScanBleService.getService().registerScanBleCallback(coreCallback)
       initialized = true
       ready = false
+      if (realtimeDataListener != null) bindRealtimeCallback()
       succeed(options.success, options.complete)
     } catch (error) {
       fail(options.fail, options.complete, `${error}`, null)
@@ -749,45 +750,52 @@ function healthKey(metric: string): Byte {
   }
 }
 
+function bindRealtimeCallback(): void {
+  if (realtimeCallback != null) return
+  const callback = new (class implements HealthDataBroCallback {
+    override onResult(data: HealthDataSyncBean): void {
+      const type = data.getDataType()
+      if (type == 1) { // Constants.RingHealthType.HR
+        const list = data.getHrPartData(); if (list == null || list.isEmpty()) return
+        const item: HrPartData = list.get(list.size - 1)
+        realtimeDataListener?.({ dataType: type, dataValue: item.getHr(), time: item.getTime().toDouble() } as RealtimeData)
+      } else if (type == 13) { // Constants.RingHealthType.HRV; SDK also stores it in HrPartData
+        const list = data.getHrPartData(); if (list == null || list.isEmpty()) return
+        const item: HrPartData = list.get(list.size - 1)
+        realtimeDataListener?.({ dataType: type, dataValue: item.getHr(), time: item.getTime().toDouble() } as RealtimeData)
+      } else if (type == 3) {
+        const list = data.getBoPartData(); if (list == null || list.isEmpty()) return
+        const item: BoPartData = list.get(list.size - 1)
+        realtimeDataListener?.({ dataType: type, dataValue: item.getBo(), time: item.getTime().toDouble() } as RealtimeData)
+      } else if (type == 4) {
+        const list = data.getBpPartData(); if (list == null || list.isEmpty()) return
+        const item: BpPartData = list.get(list.size - 1)
+        realtimeDataListener?.({ dataType: type, dataValue: item.getSp(), diastolic: item.getDp(), time: item.getTime().toDouble() } as RealtimeData)
+      } else if (type == 8) {
+        const list = data.getPressurePartData(); if (list == null || list.isEmpty()) return
+        const item: PressurePartData = list.get(list.size - 1)
+        realtimeDataListener?.({ dataType: type, dataValue: item.getPressure(), time: item.getTime().toDouble() } as RealtimeData)
+      } else if (type == 9) { // Constants.RingHealthType.BLOOD_SUGAR; SDK stores it in TempPartData
+        const list = data.getTempPartData(); if (list == null || list.isEmpty()) return
+        const item: TempPartData = list.get(list.size - 1)
+        realtimeDataListener?.({ dataType: type, dataValue: item.getTemp().toDouble() / 10.0, time: item.getTime().toDouble() } as RealtimeData)
+      } else if (type == 10) { // Constants.RingHealthType.MUSLIM_COUNT
+        const item = data.getMuslimCountPartData(); if (item == null) return
+        realtimeDataListener?.({ dataType: type, dataValue: item!.getCount(), time: item!.getTimeMills().toDouble() } as RealtimeData)
+      }
+    }
+    override onFail(_code: Int): void {}
+    override onSuccess(): void {}
+  })
+  realtimeCallback = callback
+  DHBleSdk.subscribeData(callback)
+}
+
 function controlHealth(options: RealtimeMeasureOptions, start: boolean): void {
   const key = healthKey(options.metric)
   const zero = 0
   if (key == zero.toByte()) { const error = new RwfitFailImpl(9201004, `Unknown realtime metric: ${options.metric}`, null); options.fail?.(error); options.complete?.(error); return }
-  if (realtimeCallback != null) { DHBleSdk.dispose(realtimeCallback!); realtimeCallback = null }
-  if (start) {
-    const callback = new (class implements HealthDataBroCallback {
-      override onResult(data: HealthDataSyncBean): void {
-        const type = data.getDataType()
-        if (type == 1) { // Constants.RingHealthType.HR
-          const list = data.getHrPartData(); if (list == null || list.isEmpty()) return
-          const item: HrPartData = list.get(list.size - 1)
-          realtimeDataListener?.({ dataType: type, dataValue: item.getHr(), time: item.getTime().toDouble() } as RealtimeData)
-        } else if (type == 13) { // Constants.RingHealthType.HRV; SDK also stores it in HrPartData
-          const list = data.getHrPartData(); if (list == null || list.isEmpty()) return
-          const item: HrPartData = list.get(list.size - 1)
-          realtimeDataListener?.({ dataType: type, dataValue: item.getHr(), time: item.getTime().toDouble() } as RealtimeData)
-        } else if (type == 3) {
-          const list = data.getBoPartData(); if (list == null || list.isEmpty()) return
-          const item: BoPartData = list.get(list.size - 1)
-          realtimeDataListener?.({ dataType: type, dataValue: item.getBo(), time: item.getTime().toDouble() } as RealtimeData)
-        } else if (type == 4) {
-          const list = data.getBpPartData(); if (list == null || list.isEmpty()) return
-          const item: BpPartData = list.get(list.size - 1)
-          realtimeDataListener?.({ dataType: type, dataValue: item.getSp(), diastolic: item.getDp(), time: item.getTime().toDouble() } as RealtimeData)
-        } else if (type == 8) {
-          const list = data.getPressurePartData(); if (list == null || list.isEmpty()) return
-          const item: PressurePartData = list.get(list.size - 1)
-          realtimeDataListener?.({ dataType: type, dataValue: item.getPressure(), time: item.getTime().toDouble() } as RealtimeData)
-        } else if (type == 9) { // Constants.RingHealthType.BLOOD_SUGAR; SDK stores it in TempPartData
-          const list = data.getTempPartData(); if (list == null || list.isEmpty()) return
-          const item: TempPartData = list.get(list.size - 1)
-          realtimeDataListener?.({ dataType: type, dataValue: item.getTemp().toDouble() / 10.0, time: item.getTime().toDouble() } as RealtimeData)
-        }
-      }
-      override onFail(_code: Int): void {}
-      override onSuccess(): void {}
-    }); realtimeCallback = callback; DHBleSdk.subscribeData(callback)
-  }
+  bindRealtimeCallback()
   const status = new (class implements HealthDataControlCallback {
     override onResult(data: Int): void { if (data >= 10) realtimeCompleteListener?.() }
     override onFail(code: Int): void { fail(options.fail, options.complete, start ? 'startRealtimeMeasure failed' : 'stopRealtimeMeasure failed', code); DHBleSdk.dispose(this) }
@@ -897,7 +905,7 @@ export const getWorkoutReports: GetWorkoutReports = function(options: WorkoutRep
   if (!requireReady(options.fail, options.complete)) return
   const cb = new (class implements Sport3ResultCallback {
     override onResult(data: MutableList<SportResultBean>): void {
-      const result: Array<WorkoutReport> = []; data.forEach((item: SportResultBean): void => { result.push(reportFromNative(item)) })
+      const result: Array<any> = []; data.forEach((item: SportResultBean): void => { result.push(reportFromNative(item) as any) })
       options.success?.(result); options.complete?.(result); DHBleSdk.dispose(this)
     }
     override onFail(code: Int): void { fail(options.fail, options.complete, 'getWorkoutReports failed', code); DHBleSdk.dispose(this) }
@@ -1075,10 +1083,10 @@ export const getAlarm: GetAlarm = function(options: AlarmListResultOptions): voi
   if (!requireReady(options.fail, options.complete)) return
   const cb = new (class implements AlarmCallback {
     override onResult(data: MutableList<AlarmRemainderBean>): void {
-      const result: Array<Alarm> = []
+      const result: Array<any> = []
       data.forEach((bean: AlarmRemainderBean): void => {
         const repeats: Array<number> = []; bean.getRepeatModel().forEach((value: Int): void => { repeats.push(value) })
-        result.push({ alarmId: bean.getAlarmId(), startHour: bean.getStartHour(), startMin: bean.getStartMin(), isOpen: bean.isOpen(), repeats } as Alarm)
+        result.push(({ alarmId: bean.getAlarmId(), startHour: bean.getStartHour(), startMin: bean.getStartMin(), isOpen: bean.isOpen(), repeats } as Alarm) as any)
       })
       options.success?.(result); options.complete?.(result); DHBleSdk.dispose(this)
     }
@@ -1087,11 +1095,17 @@ export const getAlarm: GetAlarm = function(options: AlarmListResultOptions): voi
   }); DHBleSdk.subscribeData(cb); DHBleSdk.getAlarmRemindJL()
 }
 
-function alarmBeans(alarms: Array<Alarm>): ArrayList<AlarmRemainderBean> {
+function alarmBeans(alarms: Array<any>): ArrayList<AlarmRemainderBean> {
   const result = new ArrayList<AlarmRemainderBean>()
-  alarms.forEach((alarm: Alarm): void => {
-    const bean = new AlarmRemainderBean(); bean.setAlarmId(alarm.alarmId.toInt()); bean.setStartHour(alarm.startHour.toInt()); bean.setStartMin(alarm.startMin.toInt()); bean.setOpen(alarm.isOpen); bean.setAlarmTag('')
-    const repeats = new IntArray(7); alarm.repeats.forEach((value: number, index: number): void => { if (index < 7) repeats[index.toInt()] = value.toInt() })
+  alarms.forEach((value: any): void => {
+    const alarm = new UTSJSONObject(value)
+    const bean = new AlarmRemainderBean(); bean.setAlarmId((alarm['alarmId'] as number).toInt()); bean.setStartHour((alarm['startHour'] as number).toInt()); bean.setStartMin((alarm['startMin'] as number).toInt()); bean.setOpen(alarm['isOpen'] as boolean); bean.setAlarmTag('')
+    const repeats = new IntArray(7)
+    const rawRepeats = alarm['repeats']
+    if (rawRepeats != null) {
+      const repeatValues = rawRepeats as Array<any>
+      repeatValues.forEach((item: any, index: number): void => { if (index < 7) repeats[index.toInt()] = (item as number).toInt() })
+    }
     bean.setRepeatModel(repeats); result.add(bean)
   })
   return result
@@ -1281,9 +1295,9 @@ export const controlSensorRaw: ControlSensorRaw = function(options: SensorRawCon
 }
 export const getSensorRawHistory: GetSensorRawHistory = function(options: SensorRawListResultOptions): void {
   if (!requireReady(options.fail, options.complete)) return
-  const packets: Array<SensorRawPacket> = []
+  const packets: Array<any> = []
   const cb = new (class implements SensorHistoryRawCallback {
-    override onResult(data: MutableList<SensorHistoryRawBean>): void { data.forEach((item: SensorHistoryRawBean): void => { packets.push(sensorHistoryPacket(item)) }) }
+    override onResult(data: MutableList<SensorHistoryRawBean>): void { data.forEach((item: SensorHistoryRawBean): void => { packets.push(sensorHistoryPacket(item) as any) }) }
     override onFail(code: Int): void { fail(options.fail, options.complete, 'getSensorRawHistory failed', code); DHBleSdk.dispose(this) }
     override onSuccess(): void { options.success?.(packets); options.complete?.(packets); DHBleSdk.dispose(this) }
   }); DHBleSdk.subscribeData(cb); DHBleSdk.ringGetHistorySensorRaw()
@@ -1394,7 +1408,7 @@ export const getNotificationSwitch: GetNotificationSwitch = function(options: Js
   if (!requireReady(options.fail, options.complete)) return
   unsupported(options.fail, options.complete, 'Notification switches are not exposed by the Android SDK') }
 
-export const onRealtimeData: OnRealtimeData = function(callback: (data: RealtimeData) => void): void { realtimeDataListener = callback }
+export const onRealtimeData: OnRealtimeData = function(callback: (data: RealtimeData) => void): void { realtimeDataListener = callback; if (initialized) bindRealtimeCallback() }
 export const offRealtimeData: OffRealtimeData = function(): void { realtimeDataListener = null; if (realtimeCallback != null) DHBleSdk.dispose(realtimeCallback!); realtimeCallback = null }
 export const onRealtimeMeasureComplete: OnRealtimeMeasureComplete = function(callback: () => void): void { realtimeCompleteListener = callback }
 export const offRealtimeMeasureComplete: OffRealtimeMeasureComplete = function(): void { realtimeCompleteListener = null }

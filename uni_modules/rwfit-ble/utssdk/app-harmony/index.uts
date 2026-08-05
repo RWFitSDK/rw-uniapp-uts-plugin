@@ -53,7 +53,7 @@ import type {
   OffSensorRawData, OnSensorRawStopped, OffSensorRawStopped
 } from '../interface.uts'
 
-const PLUGIN_VERSION = '0.2.0'
+const PLUGIN_VERSION = '0.0.1'
 let initialized = false
 let ready = false
 let currentDevice: BleDevice | null = null
@@ -106,28 +106,42 @@ function rejectOptions(failCallback: ((error: RwfitFail) => void) | null, comple
   failCallback?.(error); completeCallback?.(error)
 }
 
-function unsupported(options: any, message: string): void {
+function unsupported(
+  failCallback: ((error: RwfitFail) => void) | null,
+  completeCallback: ((result: any | null) => void) | null,
+  message: string
+): void {
   const error = new RwfitFailImpl(9201007, message, null)
-  options.fail?.(error); options.complete?.(error)
+  failCallback?.(error); completeCallback?.(error)
 }
 
-function invalidOptions(options: any, message: string): void {
+function invalidOptions(
+  failCallback: ((error: RwfitFail) => void) | null,
+  completeCallback: ((result: any | null) => void) | null,
+  message: string
+): void {
   const error = new RwfitFailImpl(9201004, message, null)
-  options.fail?.(error); options.complete?.(error)
+  failCallback?.(error); completeCallback?.(error)
 }
 
-function requireInitialized(options: any): boolean {
+function requireInitialized(
+  failCallback: ((error: RwfitFail) => void) | null,
+  completeCallback: ((result: any | null) => void) | null
+): boolean {
   if (initialized) return true
   const error = new RwfitFailImpl(9201001, null, null)
-  options.fail?.(error); options.complete?.(error)
+  failCallback?.(error); completeCallback?.(error)
   return false
 }
 
-function requireReady(options: any): boolean {
-  if (!requireInitialized(options)) return false
+function requireReady(
+  failCallback: ((error: RwfitFail) => void) | null,
+  completeCallback: ((result: any | null) => void) | null
+): boolean {
+  if (!requireInitialized(failCallback, completeCallback)) return false
   if (ready && RwBleSdk.isBleConnected()) return true
   const error = new RwfitFailImpl(9201005, null, null)
-  options.fail?.(error); options.complete?.(error)
+  failCallback?.(error); completeCallback?.(error)
   return false
 }
 
@@ -155,14 +169,20 @@ function requestBluetoothPermission(
   })
 }
 
-function promiseVoid(options: any, promise: Promise<void>, name: string): void {
-  promise.then((): void => succeed(options.success, options.complete)).catch((error: Error): void => {
-    rejectOptions(options.fail, options.complete, error, `${name} failed`)
+function promiseVoid(
+  successCallback: (() => void) | null,
+  failCallback: ((error: RwfitFail) => void) | null,
+  completeCallback: ((result: any | null) => void) | null,
+  promise: Promise<void>,
+  name: string
+): void {
+  promise.then((): void => succeed(successCallback, completeCallback)).catch((error: Error): void => {
+    rejectOptions(failCallback, completeCallback, error, `${name} failed`)
   })
 }
 
-function resolveValue(options: any, value: any): void {
-  options.success?.(value); options.complete?.(value)
+function resolveValue(successCallback: ((value: any) => void) | null, completeCallback: ((value: any) => void) | null, value: any): void {
+  successCallback?.(value); completeCallback?.(value)
 }
 
 function jsonObject(value: any): UTSJSONObject {
@@ -307,6 +327,7 @@ export const initialize: Initialize = function(options: VoidOptions): void {
       bindConnectionCallbacks()
       initialized = true
       ready = false
+      if (realtimeDataListener != null || realtimeCompleteListener != null) bindHealthEvents()
       succeed(options.success, options.complete)
     } catch (error) {
       rejectOptions(options.fail, options.complete, error, 'Unable to initialize HarmonyOS RWFIT SDK')
@@ -336,18 +357,18 @@ export const startScan: StartScan = function(options: VoidOptions): void {
 }
 
 export const stopScan: StopScan = function(options: VoidOptions): void {
-  if (!requireInitialized(options)) return
+  if (!requireInitialized(options.fail, options.complete)) return
   RwBleSdk.stopScan(); succeed(options.success, options.complete)
 }
 
 export const connect: Connect = function(options): void {
-  if (!requireInitialized(options)) return
+  if (!requireInitialized(options.fail, options.complete)) return
   currentDevice = options.device
   RwBleSdk.stopScan(); RwBleSdk.connectDeviceWithModel(toNative(options.device)); succeed(options.success, options.complete)
 }
 
 export const reconnect: Reconnect = function(options): void {
-  if (!requireInitialized(options)) return
+  if (!requireInitialized(options.fail, options.complete)) return
   if (options.device == null) {
     const error = new RwfitFailImpl(9201004, 'device is required on HarmonyOS', null)
     options.fail?.(error); options.complete?.(error); return
@@ -357,12 +378,12 @@ export const reconnect: Reconnect = function(options): void {
 }
 
 export const disconnect: Disconnect = function(options: VoidOptions): void {
-  if (!requireInitialized(options)) return
+  if (!requireInitialized(options.fail, options.complete)) return
   RwBleSdk.disconnect(); succeed(options.success, options.complete)
 }
 
 export const iosSetBindedStatus: IosSetBindedStatus = function(options): void {
-  if (!requireInitialized(options)) return
+  if (!requireInitialized(options.fail, options.complete)) return
   succeed(options.success, options.complete)
 }
 
@@ -371,7 +392,7 @@ export const isConnected: IsConnected = function(options: BooleanResultOptions):
 }
 
 export const getPower: GetPower = function(options: NumberResultOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   RwBleSdk.getPower().then((bean: PowerBean) => {
     options.success?.(bean.power); options.complete?.(bean.power)
   }).catch((error: Error): void => {
@@ -380,7 +401,7 @@ export const getPower: GetPower = function(options: NumberResultOptions): void {
 }
 
 export const getFirmwareVersion: GetFirmwareVersion = function(options: FirmwareResultOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   RwBleSdk.getFirmwareVersion().then((bean: FirmVersionBean) => {
     const result = { deviceClazz: bean.deviceClazz ?? '', deviceNo: bean.deviceNo, uiVersion: bean.uiVersion ?? '' } as FirmwareInfo
     options.success?.(result); options.complete?.(result)
@@ -390,7 +411,7 @@ export const getFirmwareVersion: GetFirmwareVersion = function(options: Firmware
 }
 
 export const setUserInfo: SetUserInfo = function(options): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   const person = {
     gender: options.info.gender, age: options.info.age, height: options.info.height,
     weight: options.info.weight, measureUnit: 0
@@ -403,7 +424,7 @@ export const setUserInfo: SetUserInfo = function(options): void {
 }
 
 export const setTimeFormat: SetTimeFormat = function(options): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   RwBleSdk.setTimeFormat(options.format).then((): void => {
     succeed(options.success, options.complete)
   }).catch((error: Error): void => {
@@ -412,7 +433,7 @@ export const setTimeFormat: SetTimeFormat = function(options): void {
 }
 
 export const getFunctionList: GetFunctionList = function(options: FunctionListResultOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   const bean = RwBleSdk.getSupportMenu()
   if (bean == null) {
     const error = new RwfitFailImpl(9201005, null, null); options.fail?.(error); options.complete?.(error); return
@@ -422,7 +443,7 @@ export const getFunctionList: GetFunctionList = function(options: FunctionListRe
 }
 
 export const setRingBtName: SetRingBtName = function(options): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   const error = new RwfitFailImpl(9201007, 'setRingBtName is not exposed by the HarmonyOS SDK', null)
   options.fail?.(error); options.complete?.(error)
 }
@@ -452,75 +473,75 @@ function timedToNative(config: TimedConfig): DrinkReminderBean {
   } as DrinkReminderBean
 }
 
-function getTimed(options: any, promise: Promise<DrinkReminderBean>, name: string): void {
-  promise.then((bean: DrinkReminderBean): void => resolveValue(options, timedFromNative(bean))).catch((error: Error): void => {
+function getTimed(options: TimedConfigResultOptions, promise: Promise<DrinkReminderBean>, name: string): void {
+  promise.then((bean: DrinkReminderBean): void => resolveValue(options.success, options.complete, timedFromNative(bean))).catch((error: Error): void => {
     rejectOptions(options.fail, options.complete, error, `${name} failed`)
   })
 }
 
 export const getTimedHeartRate: GetTimedHeartRate = function(options: TimedConfigResultOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   getTimed(options, RwBleSdk.getTimedHeartRate(), 'getTimedHeartRate')
 }
 export const setTimedHeartRate: SetTimedHeartRate = function(options: SetTimedConfigOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setTimedHeartRate(timedToNative(options.config)), 'setTimedHeartRate')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setTimedHeartRate(timedToNative(options.config)), 'setTimedHeartRate')
 }
 export const getTimedBloodOxygen: GetTimedBloodOxygen = function(options: TimedConfigResultOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   getTimed(options, RwBleSdk.getTimedBloodOxygen(), 'getTimedBloodOxygen')
 }
 export const setTimedBloodOxygen: SetTimedBloodOxygen = function(options: SetTimedConfigOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setTimedBloodOxygen(timedToNative(options.config)), 'setTimedBloodOxygen')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setTimedBloodOxygen(timedToNative(options.config)), 'setTimedBloodOxygen')
 }
 export const getTimedHRV: GetTimedHRV = function(options: TimedConfigResultOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   getTimed(options, RwBleSdk.getTimedHRV(), 'getTimedHRV')
 }
 export const setTimedHRV: SetTimedHRV = function(options: SetTimedConfigOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setTimedHRV(timedToNative(options.config)), 'setTimedHRV')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setTimedHRV(timedToNative(options.config)), 'setTimedHRV')
 }
 export const getTimedStress: GetTimedStress = function(options: TimedConfigResultOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   getTimed(options, RwBleSdk.getTimedStress(), 'getTimedStress')
 }
 export const setTimedStress: SetTimedStress = function(options: SetTimedConfigOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setTimedStress(timedToNative(options.config)), 'setTimedStress')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setTimedStress(timedToNative(options.config)), 'setTimedStress')
 }
 export const getTimedBloodSugar: GetTimedBloodSugar = function(options: TimedConfigResultOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   getTimed(options, RwBleSdk.getTimedBloodSugar(), 'getTimedBloodSugar')
 }
 export const setTimedBloodSugar: SetTimedBloodSugar = function(options: SetTimedConfigOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setTimedBloodSugar(timedToNative(options.config)), 'setTimedBloodSugar')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setTimedBloodSugar(timedToNative(options.config)), 'setTimedBloodSugar')
 }
 export const getTimedBloodPressure: GetTimedBloodPressure = function(options: TimedConfigResultOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   getTimed(options, RwBleSdk.getTimedBloodPressure(), 'getTimedBloodPressure')
 }
 export const setTimedBloodPressure: SetTimedBloodPressure = function(options: SetTimedConfigOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setTimedBloodPressure(timedToNative(options.config)), 'setTimedBloodPressure')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setTimedBloodPressure(timedToNative(options.config)), 'setTimedBloodPressure')
 }
 export const getTimedBodyTemperature: GetTimedBodyTemperature = function(options: TimedConfigResultOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   getTimed(options, RwBleSdk.getTimedBodyTemperature(), 'getTimedBodyTemperature')
 }
 export const setTimedBodyTemperature: SetTimedBodyTemperature = function(options: SetTimedConfigOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setTimedBodyTemperature(timedToNative(options.config)), 'setTimedBodyTemperature')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setTimedBodyTemperature(timedToNative(options.config)), 'setTimedBodyTemperature')
 }
 export const getTimedPPG: GetTimedPPG = function(options: TimedConfigResultOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   getTimed(options, RwBleSdk.getTimedPPG(), 'getTimedPPG')
 }
 export const setTimedPPG: SetTimedPPG = function(options: SetTimedConfigOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setTimedPPG(timedToNative(options.config)), 'setTimedPPG')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setTimedPPG(timedToNative(options.config)), 'setTimedPPG')
 }
 
 function healthType(metric: string): number {
@@ -536,53 +557,55 @@ function healthType(metric: string): number {
 }
 
 function bindHealthEvents(): void {
-  removeHealthRealtime?.()
-  removeHealthControl?.()
-  removeHealthRealtime = RwBleSdk.onHealthRealtimeData((bean: HealthDataSyncBean): void => {
-    const value = bean.value ?? bean.hrValue ?? bean.boValue ?? bean.hrvValue ?? bean.pressureValue ?? bean.bloodSugarValue ?? bean.bpSp ?? 0
-    realtimeDataListener?.({
-      dataType: bean.dataType, dataValue: value,
-      diastolic: bean.bpDp, time: bean.timestamp ?? Math.floor(Date.now() / 1000)
-    } as RealtimeData)
-  })
-  removeHealthControl = RwBleSdk.onHealthControlEvent((bean: HealthControlEventBean): void => {
-    if (bean.status == 0) realtimeCompleteListener?.()
-  })
+  if (removeHealthRealtime == null) {
+    removeHealthRealtime = RwBleSdk.onHealthRealtimeData((bean: HealthDataSyncBean): void => {
+      const value = bean.muslimCount ?? bean.value ?? bean.hrValue ?? bean.boValue ?? bean.hrvValue ?? bean.pressureValue ?? bean.bloodSugarValue ?? bean.bpSp ?? 0
+      realtimeDataListener?.({
+        dataType: bean.dataType, dataValue: value,
+        diastolic: bean.bpDp, time: bean.timestamp ?? Math.floor(Date.now() / 1000)
+      } as RealtimeData)
+    })
+  }
+  if (removeHealthControl == null) {
+    removeHealthControl = RwBleSdk.onHealthControlEvent((bean: HealthControlEventBean): void => {
+      if (bean.status == 0) realtimeCompleteListener?.()
+    })
+  }
 }
 
-function controlHealth(options: any, start: boolean): void {
+function controlHealth(options: RealtimeMeasureOptions, start: boolean): void {
   const type = healthType(options.metric)
-  if (type == 0) { unsupported(options, `Unknown realtime metric: ${options.metric}`); return }
+  if (type == 0) { unsupported(options.fail, options.complete, `Unknown realtime metric: ${options.metric}`); return }
   if (start) bindHealthEvents()
-  promiseVoid(options, RwBleSdk.controlHealthData(type, start), start ? 'startRealtimeMeasure' : 'stopRealtimeMeasure')
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.controlHealthData(type, start), start ? 'startRealtimeMeasure' : 'stopRealtimeMeasure')
 }
 
 export const startRealtimeMeasure: StartRealtimeMeasure = function(options: RealtimeMeasureOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   controlHealth(options, true)
 }
 export const stopRealtimeMeasure: StopRealtimeMeasure = function(options: RealtimeMeasureOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   controlHealth(options, false)
 }
 
 export const getWorkoutState: GetWorkoutState = function(options: WorkoutStateResultOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   RwBleSdk.getSportStatus().then((bean: NewSportBean): void => {
-    resolveValue(options, { sportType: bean.sportType, controlType: bean.status } as WorkoutState)
+    resolveValue(options.success, options.complete, { sportType: bean.sportType, controlType: bean.status } as WorkoutState)
   }).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getWorkoutState failed'))
 }
 
 export const controlWorkout: ControlWorkout = function(options: WorkoutControlOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   if (options.sportType < 7 || options.sportType > 161 || options.controlType < 1 || options.controlType > 4) {
-    invalidOptions(options, 'sportType must be 7..161 and controlType must be 1..4'); return
+    invalidOptions(options.fail, options.complete, 'sportType must be 7..161 and controlType must be 1..4'); return
   }
-  promiseVoid(options, RwBleSdk.controlSport(options.sportType, options.controlType), 'controlWorkout')
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.controlSport(options.sportType, options.controlType), 'controlWorkout')
 }
 
 export const setWorkoutRealtimeEnabled: SetWorkoutRealtimeEnabled = function(options: EnabledOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   removeWorkoutRealtime?.(); removeWorkoutRealtime = null
   if (options.enabled) {
     removeWorkoutRealtime = RwBleSdk.onSportDataPush((bean: SportDataPushBean): void => {
@@ -593,7 +616,7 @@ export const setWorkoutRealtimeEnabled: SetWorkoutRealtimeEnabled = function(opt
       } as WorkoutRealtimeData)
     })
   }
-  promiseVoid(options, RwBleSdk.setExerciseNotify(options.enabled), 'setWorkoutRealtimeEnabled')
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setExerciseNotify(options.enabled), 'setWorkoutRealtimeEnabled')
 }
 
 function pad2(value: number): string { return value < 10 ? `0${value}` : `${value}` }
@@ -625,99 +648,99 @@ function workoutReport(bean: SportResultBean): WorkoutReport {
 }
 
 export const getWorkoutReports: GetWorkoutReports = function(options: WorkoutReportListResultOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   RwBleSdk.getSportResult().then((beans: Array<SportResultBean>): void => {
-    resolveValue(options, beans.map((bean: SportResultBean): WorkoutReport => workoutReport(bean)))
+    resolveValue(options.success, options.complete, beans.map((bean: SportResultBean): WorkoutReport => workoutReport(bean)))
   }).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getWorkoutReports failed'))
 }
 
 export const findDevice: FindDevice = function(options: VoidOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   RwBleSdk.controlFindDevice(); succeed(options.success, options.complete)
 }
 export const powerOff: PowerOff = function(options: VoidOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setPowerOff(1), 'powerOff')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setPowerOff(1), 'powerOff')
 }
 export const factoryReset: FactoryReset = function(options: VoidOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setPowerOff(2), 'factoryReset')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setPowerOff(2), 'factoryReset')
 }
 export const controlPhoto: ControlPhoto = function(options: PhotoControlOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.controlTakePhoto(options.state), 'controlPhoto')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.controlTakePhoto(options.state), 'controlPhoto')
 }
 export const controlPhone: ControlPhone = function(options: PhoneControlOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   RwBleSdk.controlPhone(options.action); succeed(options.success, options.complete)
 }
 
 export const getMuslimCountEnabled: GetMuslimCountEnabled = function(options: BooleanResultOptions): void {
-  if (!requireReady(options)) return
-  RwBleSdk.getMuslimCountSwitch().then((value: number): void => resolveValue(options, value == 1)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getMuslimCountEnabled failed'))
+  if (!requireReady(options.fail, options.complete)) return
+  RwBleSdk.getMuslimCountSwitch().then((value: number): void => resolveValue(options.success, options.complete, value == 1)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getMuslimCountEnabled failed'))
 }
 export const setMuslimCountEnabled: SetMuslimCountEnabled = function(options: EnabledOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setMuslimCountSwitch(options.enabled ? 1 : 0), 'setMuslimCountEnabled')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setMuslimCountSwitch(options.enabled ? 1 : 0), 'setMuslimCountEnabled')
 }
 
 export const getHeartRateAlert: GetHeartRateAlert = function(options: HeartRateAlertResultOptions): void {
-  if (!requireReady(options)) return
-  RwBleSdk.getHrAlert().then((bean: HrAlertBean): void => resolveValue(options, {
+  if (!requireReady(options.fail, options.complete)) return
+  RwBleSdk.getHrAlert().then((bean: HrAlertBean): void => resolveValue(options.success, options.complete, {
     isOpen: bean.status == 1, highThreshold: bean.value,
     lowThreshold: bean.underValue == 0xff ? null : bean.underValue
   })).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getHeartRateAlert failed'))
 }
 export const setHeartRateAlert: SetHeartRateAlert = function(options: HeartRateAlertOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   const c = options.config
   if (c.highThreshold < 0 || c.highThreshold > 254 || (c.lowThreshold != null && (c.lowThreshold < 0 || c.lowThreshold > 254))) {
-    invalidOptions(options, 'heart-rate thresholds must be 0..254'); return
+    invalidOptions(options.fail, options.complete, 'heart-rate thresholds must be 0..254'); return
   }
-  promiseVoid(options, RwBleSdk.setHrAlert(c.isOpen ? 1 : 0, c.highThreshold, c.lowThreshold ?? 0xff), 'setHeartRateAlert')
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setHrAlert(c.isOpen ? 1 : 0, c.highThreshold, c.lowThreshold ?? 0xff), 'setHeartRateAlert')
 }
 export const getBloodOxygenAlert: GetBloodOxygenAlert = function(options: BloodOxygenAlertResultOptions): void {
-  if (!requireReady(options)) return
-  RwBleSdk.getBoAlert().then((bean: BoAlertBean): void => resolveValue(options, {
+  if (!requireReady(options.fail, options.complete)) return
+  RwBleSdk.getBoAlert().then((bean: BoAlertBean): void => resolveValue(options.success, options.complete, {
     isOpen: bean.status == 1, lowThreshold: bean.value
   })).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getBloodOxygenAlert failed'))
 }
 export const setBloodOxygenAlert: SetBloodOxygenAlert = function(options: BloodOxygenAlertOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   const c = options.config
-  if (c.lowThreshold < 0 || c.lowThreshold > 254) { invalidOptions(options, 'blood-oxygen threshold must be 0..254'); return }
-  promiseVoid(options, RwBleSdk.setBoAlert(c.isOpen ? 1 : 0, c.lowThreshold), 'setBloodOxygenAlert')
+  if (c.lowThreshold < 0 || c.lowThreshold > 254) { invalidOptions(options.fail, options.complete, 'blood-oxygen threshold must be 0..254'); return }
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setBoAlert(c.isOpen ? 1 : 0, c.lowThreshold), 'setBloodOxygenAlert')
 }
 export const getVibrationInterval: GetVibrationInterval = function(options: NumberResultOptions): void {
-  if (!requireReady(options)) return
-  RwBleSdk.getVibrationInterval().then((value: number): void => resolveValue(options, value)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getVibrationInterval failed'))
+  if (!requireReady(options.fail, options.complete)) return
+  RwBleSdk.getVibrationInterval().then((value: number): void => resolveValue(options.success, options.complete, value)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getVibrationInterval failed'))
 }
 export const setVibrationInterval: SetVibrationInterval = function(options: SetVibrationIntervalOptions): void {
-  if (!requireReady(options)) return
-  if (options.intervalMs < 100 || options.intervalMs > 1000) { invalidOptions(options, 'intervalMs must be 100..1000'); return }
-  promiseVoid(options, RwBleSdk.setVibrationInterval(options.intervalMs), 'setVibrationInterval')
+  if (!requireReady(options.fail, options.complete)) return
+  if (options.intervalMs < 100 || options.intervalMs > 1000) { invalidOptions(options.fail, options.complete, 'intervalMs must be 100..1000'); return }
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setVibrationInterval(options.intervalMs), 'setVibrationInterval')
 }
 export const startHeartRateCalibration: StartHeartRateCalibration = function(options: VoidOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   RwBleSdk.startFactoryTest(0x15).then((_value: number): void => succeed(options.success, options.complete)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'startHeartRateCalibration failed'))
 }
 export const getFallDetect: GetFallDetect = function(options: BooleanResultOptions): void {
-  if (!requireReady(options)) return
-  RwBleSdk.getFallDetect().then((value: number): void => resolveValue(options, value == 1)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getFallDetect failed'))
+  if (!requireReady(options.fail, options.complete)) return
+  RwBleSdk.getFallDetect().then((value: number): void => resolveValue(options.success, options.complete, value == 1)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getFallDetect failed'))
 }
 export const setFallDetect: SetFallDetect = function(options: EnabledOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setFallDetect(options.enabled ? 1 : 0), 'setFallDetect')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setFallDetect(options.enabled ? 1 : 0), 'setFallDetect')
 }
 export const getCountReminderInterval: GetCountReminderInterval = function(options: NumberResultOptions): void {
-  if (!requireReady(options)) return
-  RwBleSdk.getCountReminderInterval().then((value: number): void => resolveValue(options, value)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getCountReminderInterval failed'))
+  if (!requireReady(options.fail, options.complete)) return
+  RwBleSdk.getCountReminderInterval().then((value: number): void => resolveValue(options.success, options.complete, value)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getCountReminderInterval failed'))
 }
 export const setCountReminderInterval: SetCountReminderInterval = function(options: SetCountReminderIntervalOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   const value = options.intervalMinutes
-  if (value != 0 && value != 30 && value != 60 && value != 90 && value != 120) { invalidOptions(options, 'intervalMinutes must be 0, 30, 60, 90, or 120'); return }
-  promiseVoid(options, RwBleSdk.setCountReminderInterval(value), 'setCountReminderInterval')
+  if (value != 0 && value != 30 && value != 60 && value != 90 && value != 120) { invalidOptions(options.fail, options.complete, 'intervalMinutes must be 0, 30, 60, 90, or 120'); return }
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setCountReminderInterval(value), 'setCountReminderInterval')
 }
 
 function sensorPacket(bean: SensorRawDataBean): SensorRawPacket {
@@ -733,8 +756,8 @@ function sensorPacket(bean: SensorRawDataBean): SensorRawPacket {
 }
 
 export const controlSensorRaw: ControlSensorRaw = function(options: SensorRawControlOptions): void {
-  if (!requireReady(options)) return
-  if (!validSensorType(options.sensorType)) { invalidOptions(options, 'unsupported sensorType combination'); return }
+  if (!requireReady(options.fail, options.complete)) return
+  if (!validSensorType(options.sensorType)) { invalidOptions(options.fail, options.complete, 'unsupported sensorType combination'); return }
   removeSensorRaw?.(); removeSensorRaw = null
   if (options.enabled) {
     removeSensorRaw = RwBleSdk.onSensorRawData((bean: SensorRawDataBean): void => { sensorRawListener?.(sensorPacket(bean)) })
@@ -745,110 +768,112 @@ export const controlSensorRaw: ControlSensorRaw = function(options: SensorRawCon
   }).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'controlSensorRaw failed'))
 }
 export const getSensorRawHistory: GetSensorRawHistory = function(options: SensorRawListResultOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   RwBleSdk.getSensorHistoryRaw().then((beans: Array<SensorHistoryRawBean>): void => {
     const result: Array<SensorRawPacket> = []
     beans.forEach((bean: SensorHistoryRawBean): void => {
       const packet = sensorPacket(bean); packet.sequence = bean.sequence; result.push(packet)
     })
-    resolveValue(options, result)
+    resolveValue(options.success, options.complete, result)
   }).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getSensorRawHistory failed'))
 }
 
 export const getAlarm: GetAlarm = function(options: AlarmListResultOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   RwBleSdk.getAlarmRemind().then((beans: Array<AlarmRemainderBean>): void => {
-    resolveValue(options, beans.map((bean: AlarmRemainderBean) => ({
+    resolveValue(options.success, options.complete, beans.map((bean: AlarmRemainderBean) => ({
       alarmId: bean.alarmId, startHour: bean.startHour, startMin: bean.startMin,
       isOpen: bean.isOpen, repeats: bean.repeatModel
     })))
   }).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getAlarm failed'))
 }
 export const setAlarm: SetAlarm = function(options: SetAlarmOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   const beans: Array<AlarmRemainderBean> = []
-  options.alarms.forEach((alarm): void => { beans.push({
-    alarmId: alarm.alarmId, startHour: alarm.startHour, startMin: alarm.startMin,
-    isOpen: alarm.isOpen, repeatModel: alarm.repeats, alarmTag: ''
+  options.alarms.forEach((value: any): void => {
+    const alarm = new UTSJSONObject(value)
+    beans.push({
+    alarmId: alarm['alarmId'] as number, startHour: alarm['startHour'] as number, startMin: alarm['startMin'] as number,
+    isOpen: alarm['isOpen'] as boolean, repeatModel: alarm['repeats'] as Array<number>, alarmTag: ''
   } as AlarmRemainderBean) })
-  promiseVoid(options, RwBleSdk.setAlarmRemind(beans), 'setAlarm')
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setAlarmRemind(beans), 'setAlarm')
 }
 export const deleteAllAlarm: DeleteAllAlarm = function(options: VoidOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.deleteAllAlarmRemind(), 'deleteAllAlarm')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.deleteAllAlarmRemind(), 'deleteAllAlarm')
 }
 
 export const getRaiseBrightScreen: GetRaiseBrightScreen = function(options: ScheduleToggleResultOptions): void {
-  if (!requireReady(options)) return
-  RwBleSdk.getRaiseBrightScreen().then((bean: BrightScreenBean): void => resolveValue(options, {
+  if (!requireReady(options.fail, options.complete)) return
+  RwBleSdk.getRaiseBrightScreen().then((bean: BrightScreenBean): void => resolveValue(options.success, options.complete, {
   isOpen: bean.isOpen, startHour: bean.startHour, startMin: bean.startMin, endHour: bean.endHour, endMin: bean.endMin
   } as ScheduleToggle)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getRaiseBrightScreen failed'))
 }
 export const setRaiseBrightScreen: SetRaiseBrightScreen = function(options: ScheduleToggleOptions): void {
-  if (!requireReady(options)) return
-  const c = options.config; promiseVoid(options, RwBleSdk.setRaiseBrightScreen({ isOpen: c.isOpen, startHour: c.startHour, startMin: c.startMin, endHour: c.endHour, endMin: c.endMin } as BrightScreenBean), 'setRaiseBrightScreen')
+  if (!requireReady(options.fail, options.complete)) return
+  const c = options.config; promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setRaiseBrightScreen({ isOpen: c.isOpen, startHour: c.startHour, startMin: c.startMin, endHour: c.endHour, endMin: c.endMin } as BrightScreenBean), 'setRaiseBrightScreen')
 }
 export const getBrightScreenTime: GetBrightScreenTime = function(options: NumberResultOptions): void {
-  if (!requireReady(options)) return
-  RwBleSdk.getBrightScreenTime().then((bean: BrightScreenTimeBean): void => resolveValue(options, bean.timeSecond)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getBrightScreenTime failed'))
+  if (!requireReady(options.fail, options.complete)) return
+  RwBleSdk.getBrightScreenTime().then((bean: BrightScreenTimeBean): void => resolveValue(options.success, options.complete, bean.timeSecond)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getBrightScreenTime failed'))
 }
 export const setBrightScreenTime: SetBrightScreenTime = function(options: SetBrightScreenTimeOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setBrightScreenTime(options.timeSecond), 'setBrightScreenTime')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setBrightScreenTime(options.timeSecond), 'setBrightScreenTime')
 }
 export const getBrightScreenSleepTime: GetBrightScreenSleepTime = function(options: ScheduleToggleResultOptions): void {
-  if (!requireReady(options)) return
-  RwBleSdk.getRingBrightScreenSleepTime().then((bean: BrightScreenTimeBean): void => resolveValue(options, {
+  if (!requireReady(options.fail, options.complete)) return
+  RwBleSdk.getRingBrightScreenSleepTime().then((bean: BrightScreenTimeBean): void => resolveValue(options.success, options.complete, {
   isOpen: bean.isOpen ?? false, startHour: bean.startHour ?? 0, startMin: bean.startMin ?? 0, endHour: bean.endHour ?? 0, endMin: bean.endMin ?? 0
   } as ScheduleToggle)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getBrightScreenSleepTime failed'))
 }
 export const setBrightScreenSleepTime: SetBrightScreenSleepTime = function(options: ScheduleToggleOptions): void {
-  if (!requireReady(options)) return
-  const c = options.config; promiseVoid(options, RwBleSdk.setRingBrightScreenSleepTime({ timeSecond: 0, isOpen: c.isOpen, startHour: c.startHour, startMin: c.startMin, endHour: c.endHour, endMin: c.endMin } as BrightScreenTimeBean), 'setBrightScreenSleepTime')
+  if (!requireReady(options.fail, options.complete)) return
+  const c = options.config; promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setRingBrightScreenSleepTime({ timeSecond: 0, isOpen: c.isOpen, startHour: c.startHour, startMin: c.startMin, endHour: c.endHour, endMin: c.endMin } as BrightScreenTimeBean), 'setBrightScreenSleepTime')
 }
 export const getRingLedLevel: GetRingLedLevel = function(options: LedLevelResultOptions): void {
-  if (!requireReady(options)) return
-  RwBleSdk.getRingLedLevel().then((bean: BrightScreenLedBean): void => resolveValue(options, { isOpen: bean.isOpen, lcdLevel: bean.lcdLevel } as LedLevel)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getRingLedLevel failed'))
+  if (!requireReady(options.fail, options.complete)) return
+  RwBleSdk.getRingLedLevel().then((bean: BrightScreenLedBean): void => resolveValue(options.success, options.complete, { isOpen: bean.isOpen, lcdLevel: bean.lcdLevel } as LedLevel)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getRingLedLevel failed'))
 }
 export const setRingLedLevel: SetRingLedLevel = function(options: LedLevelOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setRingLedLevel(options.config as BrightScreenLedBean), 'setRingLedLevel')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setRingLedLevel(options.config as BrightScreenLedBean), 'setRingLedLevel')
 }
 export const getVideoHid: GetVideoHid = function(options: NumberResultOptions): void {
-  if (!requireReady(options)) return
-  RwBleSdk.getVideoHid().then((bean: VideoHidBean): void => resolveValue(options, bean.hidOpen)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getVideoHid failed'))
+  if (!requireReady(options.fail, options.complete)) return
+  RwBleSdk.getVideoHid().then((bean: VideoHidBean): void => resolveValue(options.success, options.complete, bean.hidOpen)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getVideoHid failed'))
 }
 export const setVideoHid: SetVideoHid = function(options: SetVideoHidOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setVideoHid({ hidOpen: options.hidOpen } as VideoHidBean), 'setVideoHid')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setVideoHid({ hidOpen: options.hidOpen } as VideoHidBean), 'setVideoHid')
 }
 export const createOrRemoveBond: CreateOrRemoveBond = function(options: BondOptions): void {
-  if (!requireReady(options)) return
-  unsupported(options, 'HID bonding is not exposed by the HarmonyOS SDK')
+  if (!requireReady(options.fail, options.complete)) return
+  unsupported(options.fail, options.complete, 'HID bonding is not exposed by the HarmonyOS SDK')
 }
 export const getRingWearDir: GetRingWearDir = function(options: BooleanResultOptions): void {
-  if (!requireReady(options)) return
-  RwBleSdk.getRingWearDir().then((value: number): void => resolveValue(options, value == 1)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getRingWearDir failed'))
+  if (!requireReady(options.fail, options.complete)) return
+  RwBleSdk.getRingWearDir().then((value: number): void => resolveValue(options.success, options.complete, value == 1)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getRingWearDir failed'))
 }
 export const setRingWearHand: SetRingWearHand = function(options: WearHandOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setRingWearHand(options.isRight), 'setRingWearHand')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setRingWearHand(options.isRight), 'setRingWearHand')
 }
 export const getVibrationCount: GetVibrationCount = function(options: VibrationResultOptions): void {
-  if (!requireReady(options)) return
-  RwBleSdk.getVibrationCount().then((bean: VibrationCountBean): void => resolveValue(options, { count: bean.count, level: bean.level } as VibrationConfig)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getVibrationCount failed'))
+  if (!requireReady(options.fail, options.complete)) return
+  RwBleSdk.getVibrationCount().then((bean: VibrationCountBean): void => resolveValue(options.success, options.complete, { count: bean.count, level: bean.level } as VibrationConfig)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getVibrationCount failed'))
 }
 export const setVibrationCount: SetVibrationCount = function(options: VibrationOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setVibrationCount(options.config.level, options.config.count), 'setVibrationCount')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setVibrationCount(options.config.level, options.config.count), 'setVibrationCount')
 }
 export const getAlarmVibrationDuration: GetAlarmVibrationDuration = function(options: NumberResultOptions): void {
-  if (!requireReady(options)) return
-  RwBleSdk.getAlarmVibrationDuration().then((value: number): void => resolveValue(options, value)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getAlarmVibrationDuration failed'))
+  if (!requireReady(options.fail, options.complete)) return
+  RwBleSdk.getAlarmVibrationDuration().then((value: number): void => resolveValue(options.success, options.complete, value)).catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getAlarmVibrationDuration failed'))
 }
 export const setAlarmVibrationDuration: SetAlarmVibrationDuration = function(options: SetAlarmVibrationDurationOptions): void {
-  if (!requireReady(options)) return
-  promiseVoid(options, RwBleSdk.setAlarmVibrationDuration(options.duration), 'setAlarmVibrationDuration')
+  if (!requireReady(options.fail, options.complete)) return
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setAlarmVibrationDuration(options.duration), 'setAlarmVibrationDuration')
 }
 
 function syncItem(type: string, value: UTSJSONObject): UTSJSONObject {
@@ -904,7 +929,7 @@ function syncPayload(type: string, data: any): Array<UTSJSONObject> {
 function emitSync(type: string, data: any): void { syncResultListener?.({ type, data: syncPayload(type, data) } as SyncResult) }
 
 export const syncAllHealthData: SyncAllHealthData = function(options: VoidOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   const callback = {
     onSyncProgress: (progress: number): void => { syncProgressListener?.(progress) },
     onSyncStep: (data): void => emitSync('step', data),
@@ -924,13 +949,13 @@ export const syncAllHealthData: SyncAllHealthData = function(options: VoidOption
   RwBleSdk.syncAllHealthData(callback); succeed(options.success, options.complete)
 }
 export const removeHealthDataCallback: RemoveHealthDataCallback = function(options: VoidOptions): void {
-  if (!requireInitialized(options)) return
+  if (!requireInitialized(options.fail, options.complete)) return
   if (healthSyncCallback != null) RwBleSdk.removeHealthDataCallback(healthSyncCallback!)
   healthSyncCallback = null; succeed(options.success, options.complete)
 }
 
 export const ringOta: RingOta = function(options: OtaOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   const callback = {
     onProgress: (progress: number): void => { otaProgressListener?.(progress) },
     onSuccess: (): void => { otaFinishListener?.({ success: true } as OtaResult) },
@@ -939,28 +964,28 @@ export const ringOta: RingOta = function(options: OtaOptions): void {
   RwBleSdk.ringOtaWithFileData(options.path, callback); succeed(options.success, options.complete)
 }
 export const unbind: Unbind = function(options: VoidOptions): void {
-  if (!requireInitialized(options)) return
-  unsupported(options, 'unbind is not exposed by the HarmonyOS SDK')
+  if (!requireInitialized(options.fail, options.complete)) return
+  unsupported(options.fail, options.complete, 'unbind is not exposed by the HarmonyOS SDK')
 }
 
 export const pushMessage: PushMessage = function(options: PushMessageOptions): void {
-  if (!requireReady(options)) return
+  if (!requireReady(options.fail, options.complete)) return
   const value = options.message
   RwBleSdk.setPushMsg({ appId: `${value['appId'] ?? ''}`, title: `${value['title'] ?? ''}`, content: `${value['content'] ?? ''}` } as MsgPushBean)
   succeed(options.success, options.complete)
 }
 export const setNotificationSwitch: SetNotificationSwitch = function(options: SetNotificationSwitchOptions): void {
-  if (!requireReady(options)) return
-  unsupported(options, 'Notification switches are not exposed by the HarmonyOS SDK')
+  if (!requireReady(options.fail, options.complete)) return
+  unsupported(options.fail, options.complete, 'Notification switches are not exposed by the HarmonyOS SDK')
 }
 export const getNotificationSwitch: GetNotificationSwitch = function(options: JsonResultOptions): void {
-  if (!requireReady(options)) return
-  unsupported(options, 'Notification switches are not exposed by the HarmonyOS SDK')
+  if (!requireReady(options.fail, options.complete)) return
+  unsupported(options.fail, options.complete, 'Notification switches are not exposed by the HarmonyOS SDK')
 }
 
-export const onRealtimeData: OnRealtimeData = function(callback: (data: RealtimeData) => void): void { realtimeDataListener = callback }
+export const onRealtimeData: OnRealtimeData = function(callback: (data: RealtimeData) => void): void { realtimeDataListener = callback; if (initialized) bindHealthEvents() }
 export const offRealtimeData: OffRealtimeData = function(): void { realtimeDataListener = null; removeHealthRealtime?.(); removeHealthRealtime = null }
-export const onRealtimeMeasureComplete: OnRealtimeMeasureComplete = function(callback: () => void): void { realtimeCompleteListener = callback }
+export const onRealtimeMeasureComplete: OnRealtimeMeasureComplete = function(callback: () => void): void { realtimeCompleteListener = callback; if (initialized) bindHealthEvents() }
 export const offRealtimeMeasureComplete: OffRealtimeMeasureComplete = function(): void { realtimeCompleteListener = null; removeHealthControl?.(); removeHealthControl = null }
 export const onWorkoutRealtimeData: OnWorkoutRealtimeData = function(callback: (data: WorkoutRealtimeData) => void): void { workoutRealtimeListener = callback }
 export const offWorkoutRealtimeData: OffWorkoutRealtimeData = function(): void { workoutRealtimeListener = null; removeWorkoutRealtime?.(); removeWorkoutRealtime = null }

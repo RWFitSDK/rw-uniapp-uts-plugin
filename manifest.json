@@ -6,6 +6,9 @@
     "versionCode" : 200,
     "transformPx" : false,
     "vueVersion" : "3",
+    "uniStatistics" : {
+        "enable" : false
+    },
     "app-plus" : {
         "usingComponents" : true,
         "nvueCompiler" : "uni-app",
@@ -34,13 +37,20 @@
     },
     "app-harmony" : {
         "distribute" : {
-            "bundleName" : "com.rw.sdk.harmonyos.demo",
+            "bundleName" : "",
             "compatibleSdkVersion" : "5.0.0(12)",
-            "targetSdkVersion" : "5.0.0(12)"
+            "targetSdkVersion" : "5.0.0(12)",
+            "signingConfigs" : {}
         }
     },
     "mp-weixin" : {
         "appid" : "wxcbbb9acc19a901ec",
+        "permission" : {
+            "scope.userLocation" : {
+                "desc" : "部分手机系统需要定位权限才能扫描附近的蓝牙设备"
+            }
+        },
+        "requiredPrivateInfos" : [ "getLocation" ],
         "setting" : {
             "urlCheck" : false,
             "es6" : true

@@ -32,6 +32,7 @@ extension DHBpModeSetModel: RwfitTimedModel {}
     private var scanFinishListener: (() -> Void)?
     private var connectStateListener: ((String, String, String, String, String) -> Void)?
     private var functionMenuListener: ((String, String, String, String) -> Void)?
+    private var healthSyncResultListener: ((String, String) -> Void)?
     private var eventListener: ((String, String) -> Void)?
     private var observersRegistered = false
     private var forwardHealthSyncEvents = true
@@ -51,8 +52,18 @@ extension DHBpModeSetModel: RwfitTimedModel {}
         return work()
     }
 
+    private func reconnectLog(_ message: String) {
+        NSLog("[RWFIT][iOS][reconnect] %@", message)
+    }
+
     @objc public func initializeSDK() {
+        let boundUUID = DHBleCentralManager.currentBindedUUID() ?? ""
+        reconnectLog("initialize begin binded=\(DHBleCentralManager.isBinded()) uuid=\(boundUUID) connected=\(DHBleCentralManager.isConnected())")
         DHBleCentralManager.setLogStatus(true)
+        // initWithServiceUuids() can immediately start the native auto-reconnect
+        // loop. Install the delegate first so a fast reconnect cannot lose the
+        // connected/function-menu callbacks.
+        DHBleCentralManager.shareInstance().connectDelegate = self
         DHBleCentralManager.initWithServiceUuids([])
         DHBleCentralManager.shareInstance().connectDelegate = self
         withState {
@@ -61,6 +72,7 @@ extension DHBpModeSetModel: RwfitTimedModel {}
         }
         forwardHealthSyncEvents = true
         registerObserversIfNeeded()
+        reconnectLog("initialize end delegateInstalled=true binded=\(DHBleCentralManager.isBinded()) connected=\(DHBleCentralManager.isConnected())")
     }
 
     /// 0=notDetermined, 1=restricted, 2=denied, 3=allowed.
@@ -89,15 +101,23 @@ extension DHBpModeSetModel: RwfitTimedModel {}
 
     @objc public func setConnectStateListener(_ listener: @escaping (String, String, String, String, String) -> Void) {
         connectStateListener = listener
+        reconnectLog("connectState listener installed")
     }
 
     @objc public func clearConnectStateListener() { connectStateListener = nil }
 
     @objc public func setFunctionMenuListener(_ listener: @escaping (String, String, String, String) -> Void) {
         functionMenuListener = listener
+        reconnectLog("functionMenu listener installed")
     }
 
     @objc public func clearFunctionMenuListener() { functionMenuListener = nil }
+
+    @objc public func setHealthSyncResultListener(_ listener: @escaping (String, String) -> Void) {
+        healthSyncResultListener = listener
+    }
+
+    @objc public func clearHealthSyncResultListener() { healthSyncResultListener = nil }
 
     @objc public func setEventListener(_ listener: @escaping (String, String) -> Void) {
         eventListener = listener
@@ -137,6 +157,7 @@ extension DHBpModeSetModel: RwfitTimedModel {}
 
     @objc public func reconnect() {
         DHBleCentralManager.shareInstance().connectDelegate = self
+        reconnectLog("reconnect requested binded=\(DHBleCentralManager.isBinded()) uuid=\(DHBleCentralManager.currentBindedUUID() ?? "") connected=\(DHBleCentralManager.isConnected())")
         DHBleCentralManager.checkAndAutoReconnectDevice()
     }
 
@@ -145,7 +166,10 @@ extension DHBpModeSetModel: RwfitTimedModel {}
     @objc public func isReady() -> Bool {
         DHBleCentralManager.isConnected() && withState { functionMenu != nil }
     }
-    @objc public func setBinded(_ value: Bool) { DHBleCentralManager.setBindedStatus(value) }
+    @objc public func setBinded(_ value: Bool) {
+        DHBleCentralManager.setBindedStatus(value)
+        reconnectLog("setBinded value=\(value) storedUUID=\(DHBleCentralManager.currentBindedUUID() ?? "") connected=\(DHBleCentralManager.isConnected())")
+    }
 
     @objc public func getPower(_ completion: @escaping (NSNumber, NSNumber, String) -> Void) {
         DHBleCommand.getBattery { code, data in
@@ -403,7 +427,19 @@ extension DHBpModeSetModel: RwfitTimedModel {}
     }
 
     private func alarmValue(_ m: DHAlarmSetModel) -> [String: Any] {
-        ["alarmId": m.jlAlarmId, "startHour": m.hour, "startMin": m.minute, "isOpen": m.isOpen, "repeats": m.repeats]
+        // Some firmware returns nil for `repeats` on unused alarm slots even
+        // though the Objective-C header declares the property nonnull. Reading
+        // m.repeats directly would then trigger Swift's implicit unwrap trap.
+        // KVC preserves the actual nullable value so it can be normalized.
+        let rawRepeats = m.value(forKey: "repeats")
+        let values: [Any]
+        if let array = rawRepeats as? [Any] { values = array }
+        else if let array = rawRepeats as? NSArray { values = array.map { $0 } }
+        else { values = [] }
+        var repeats = values.prefix(7).map { number($0) }
+        while repeats.count < 7 { repeats.append(0) }
+        return ["alarmId": Int(m.jlAlarmId), "startHour": m.hour,
+                "startMin": m.minute, "isOpen": m.isOpen, "repeats": repeats]
     }
 
     private func numericArray(_ value: Any?) -> [Any] {
@@ -588,9 +624,18 @@ extension DHBpModeSetModel: RwfitTimedModel {}
         }, datablcok: { [weak self] code, _, data in
             guard let self, self.forwardHealthSyncEvents else { return }
             if code != 0 { self.emit("syncError", ["code": code]); return }
+            let source = data as? [Any] ?? []
             var grouped: [String: [[String: Any]]] = [:]
-            (data as? [Any] ?? []).forEach { if let (type, value) = self.modelValue($0) { grouped[type, default: []].append(value) } }
-            grouped.forEach { self.emit("syncResult", ["type": $0.key, "data": $0.value]) }
+            source.forEach { if let (type, value) = self.modelValue($0) { grouped[type, default: []].append(value) } }
+            // DHBleCommand.startDataSyncing streams mixed-type batches through
+            // this single callback; a health type (e.g. "step") can span more
+            // than one batch. Each batch is emitted as its own syncResult, so
+            // JS-side listeners must merge same-type results across a sync
+            // session instead of overwriting - see onSyncResult in rwfit.js.
+            grouped.forEach { type, values in
+                let json = self.jsonString(values)
+                self.onMain { [weak self] in self?.healthSyncResultListener?(type, json) }
+            }
         })
         finish(completion, code: 0, action: "syncAllHealthData")
     }
@@ -682,7 +727,7 @@ extension DHBpModeSetModel: RwfitTimedModel {}
     @objc private func handleMeasureValue(_ notification: Notification) {
         let raw = notification.userInfo as? [String: Any] ?? [:]
         let native = BleKey(rawValue: UInt16(clamping: number(raw["dataType"])))
-        let mapping = [BLE_KEY_APP_REAL_TIME_HR_DATA: 1, BLE_KEY_APP_REAL_TIME_BLOOD_OXYGEN_DATA: 3, BLE_KEY_APP_REAL_TIME_BP_DATA: 4, BLE_KEY_APP_REAL_TIME_STRESS_DATA: 8, BLE_KEY_APP_REAL_BLOOD_SUGAR_DATA: 9, BLE_KEY_APP_REAL_TIME_HRV_DATA: 13]
+        let mapping = [BLE_KEY_APP_REAL_TIME_HR_DATA: 1, BLE_KEY_APP_REAL_TIME_BLOOD_OXYGEN_DATA: 3, BLE_KEY_APP_REAL_TIME_BP_DATA: 4, BLE_KEY_APP_REAL_TIME_STRESS_DATA: 8, BLE_KEY_APP_REAL_BLOOD_SUGAR_DATA: 9, BLE_KEY_APP_REAL_TIME_MUSLIM_COUNT: 10, BLE_KEY_APP_REAL_TIME_HRV_DATA: 13]
         guard let type = mapping[native] else { return }
         let timestamp = timestampValue(raw["timestamp"])
         var result: [String: Any] = ["dataType": type, "time": timestamp > 0 ? timestamp : Int64(Date().timeIntervalSince1970)]
@@ -726,7 +771,12 @@ extension DHBpModeSetModel: RwfitTimedModel {}
         }
     }
 
+    public func centralManagerDidUpdateState(_ isOn: Bool) {
+        reconnectLog("native bluetoothState isOn=\(isOn) binded=\(DHBleCentralManager.isBinded()) uuid=\(DHBleCentralManager.currentBindedUUID() ?? "")")
+    }
+
     public func centralManagerDidConnect(_ peripheral: CBPeripheral) {
+        reconnectLog("native didConnect uuid=\(peripheral.identifier.uuidString) connectListener=\(connectStateListener != nil)")
         withState {
             scanning = false
             scanWorkItem?.cancel()
@@ -736,6 +786,7 @@ extension DHBpModeSetModel: RwfitTimedModel {}
     }
 
     public func centralManagerDidFunctionMenu(_ model: DeviceFuncV2Model, peripheral: DHPeripheralModel) {
+        reconnectLog("native didFunctionMenu uuid=\(peripheral.uuid) functionMenuListener=\(functionMenuListener != nil)")
         withState { functionMenu = model }
         let name = peripheral.name, mac = peripheral.macAddr, uuid = peripheral.uuid
         let json = jsonString(menuDictionary(model))
@@ -743,11 +794,13 @@ extension DHBpModeSetModel: RwfitTimedModel {}
     }
 
     public func centralManagerDidDisconnect(_ peripheral: CBPeripheral) {
+        reconnectLog("native didDisconnect uuid=\(peripheral.identifier.uuidString)")
         withState { functionMenu = nil }
         emitState("disconnected", peripheral: peripheral, reason: "")
     }
 
     public func centralManagerDidFailed(_ peripheral: CBPeripheral) {
+        reconnectLog("native didFailed uuid=\(peripheral.identifier.uuidString)")
         withState { functionMenu = nil }
         emitState("failed", peripheral: peripheral, reason: "unknown")
     }
@@ -796,7 +849,7 @@ extension DHBpModeSetModel: RwfitTimedModel {}
         onMain { [weak self] in self?.connectStateListener?(state, name, mac, uuid, reason) }
     }
 
-    private func jsonString(_ value: [String: Any]) -> String {
+    private func jsonString(_ value: Any) -> String {
         guard JSONSerialization.isValidJSONObject(value),
               let data = try? JSONSerialization.data(withJSONObject: value),
               let text = String(data: data, encoding: .utf8) else { return "{}" }

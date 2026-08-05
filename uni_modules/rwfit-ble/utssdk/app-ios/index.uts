@@ -42,7 +42,7 @@ import type {
   OffSensorRawData, OnSensorRawStopped, OffSensorRawStopped
 } from '../interface.uts'
 
-const PLUGIN_VERSION = '0.2.0'
+const PLUGIN_VERSION = '0.0.1'
 const bridge = RwfitIosNativeBridge.shared
 let initialized = false
 let scanResultListener: ((device: BleDevice) => void) | null = null
@@ -159,7 +159,12 @@ function nativeList(method: string, payload: UTSJSONObject, onSuccess: (value: A
 function objectValue(value: any): UTSJSONObject { return JSON.parse(JSON.stringify(value) ?? "{}") as UTSJSONObject }
 
 function eventNumber(value: any): number { return (value ?? 0) as number }
-function eventString(value: any): string { return value == null ? '' : `${value}` }
+function eventString(value: any): string {
+  if (value == null) return ''
+  // JSON round-trip unwraps Swift Optional values exposed by UTSJSONObject.
+  // Do not cast the raw Any directly: iOS would generate `as! String`.
+  return JSON.parse(JSON.stringify(value) ?? '""') as string
+}
 function eventBoolean(value: any): boolean { return (value ?? false) as boolean }
 
 function connectStateValue(value: string): ConnectState {
@@ -352,13 +357,22 @@ function bindNativeEvents(): void {
   })
   bridge.setScanFinishListener((): void => { scanFinishListener?.() })
   bridge.setConnectStateListener((state: string, name: string, mac: string, uuid: string, reason: string): void => {
+    console.log(`[RWFIT][iOS][callback][uts] connectState state=${state} uuid=${uuid} reason=${reason}`)
     connectStateListener?.({
       state: connectStateValue(state),
       name, mac, uuid, reason
     } as ConnectStateEvent)
   })
   bridge.setFunctionMenuListener((name: string, mac: string, uuid: string, json: string): void => {
+    console.log(`[RWFIT][iOS][callback][uts] functionMenu uuid=${uuid}`)
     functionMenuListener?.({ name, mac, uuid, raw: parseObject(json) } as FunctionMenu)
+  })
+  // Health sync uses a dedicated typed callback instead of the generic JSON
+  // event dictionary. This avoids iOS UTS generating unsafe Any -> String
+  // casts for the result type.
+  bridge.setHealthSyncResultListener((type: string, json: string): void => {
+    const data = JSON.parse(json) as Array<UTSJSONObject>
+    syncResultListener?.({ type, data } as SyncResult)
   })
   bridge.setEventListener((name: string, json: string): void => {
     const value = parseObject(json)
@@ -374,10 +388,6 @@ function bindNativeEvents(): void {
         dataType: eventNumber(value['dataType'])
       } as WorkoutRealtimeData); break
       case 'syncProgress': syncProgressListener?.((value['progress'] ?? 0) as number); break
-      case 'syncResult': syncResultListener?.({
-        type: eventString(value['type']),
-        data: eventObjects(value['data'])
-      } as SyncResult); break
       case 'syncFinish': syncFinishListener?.(); break
       case 'syncError': syncErrorListener?.(value); break
       case 'otaProgress': otaProgressListener?.((value['progress'] ?? 0) as number); break
@@ -405,7 +415,11 @@ function bindNativeEvents(): void {
 }
 
 export const initialize: Initialize = function(options: VoidOptions): void {
-  bridge.initializeSDK(); bindNativeEvents()
+  // Register both bridge listeners before native SDK initialization. The iOS
+  // SDK may auto-reconnect synchronously when a bound UUID already exists.
+  console.log('[RWFIT][iOS][callback][uts] initialize begin')
+  bindNativeEvents(); bridge.initializeSDK()
+  console.log('[RWFIT][iOS][callback][uts] initialize native ready')
   const authorization = bridge.bluetoothAuthorizationStatus().toInt()
   if (authorization == 1 || authorization == 2) {
     const error = new RwfitFailImpl(9201003, null, null)
@@ -632,7 +646,13 @@ export const syncAllHealthData: SyncAllHealthData = function(options: VoidOption
 }
 export const removeHealthDataCallback: RemoveHealthDataCallback = function(options: VoidOptions): void { nativeVoid('removeHealthDataCallback', {} as UTSJSONObject, options.success, options.fail, options.complete) }
 export const ringOta: RingOta = function(options: OtaOptions): void { nativeVoid('ringOta', { path: options.path } as UTSJSONObject, options.success, options.fail, options.complete) }
-export const unbind: Unbind = function(options: VoidOptions): void { nativeVoid('unbind', {} as UTSJSONObject, options.success, options.fail, options.complete) }
+export const unbind: Unbind = function(options: VoidOptions): void {
+  if (!requireInitialized(options.fail, options.complete)) return
+  bridge.invoke('unbind', payloadJSON='{}', completion=(code: number, _json: string, message: string): void => {
+    if (code == 0) succeed(options.success, options.complete)
+    else fail(options.fail, options.complete, code, message)
+  })
+}
 export const pushMessage: PushMessage = function(options: PushMessageOptions): void { nativeVoid('pushMessage', options.message, options.success, options.fail, options.complete) }
 export const setNotificationSwitch: SetNotificationSwitch = function(options: SetNotificationSwitchOptions): void { nativeVoid('setNotificationSwitch', options.switches, options.success, options.fail, options.complete) }
 export const getNotificationSwitch: GetNotificationSwitch = function(options: JsonResultOptions): void { nativeInvoke('getNotificationSwitch', {} as UTSJSONObject, (value: UTSJSONObject): void => { options.success?.(value); options.complete?.(value) }, options.fail, options.complete) }

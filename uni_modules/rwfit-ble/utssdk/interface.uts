@@ -254,13 +254,17 @@ export type WorkoutStateResultOptions = {
 }
 
 export type WorkoutReportListResultOptions = {
-  success?: (result: Array<WorkoutReport>) => void
+  // uni-app bridges top-level arrays of complex objects through JS as
+  // Array<any>. Every item still conforms to WorkoutReport.
+  success?: (result: Array<any>) => void
   fail?: (error: RwfitFail) => void
   complete?: (result: any | null) => void
 }
 
 export type AlarmListResultOptions = {
-  success?: (result: Array<Alarm>) => void
+  // Keep the callback ABI compatible with the JS/Swift bridge. Declaring
+  // Array<Alarm> here makes iOS cast a JS [Any] callback to [Alarm] and abort.
+  success?: (result: Array<any>) => void
   fail?: (error: RwfitFail) => void
   complete?: (result: any | null) => void
 }
@@ -296,7 +300,9 @@ export type BloodOxygenAlertResultOptions = {
 }
 
 export type SensorRawListResultOptions = {
-  success?: (result: Array<SensorRawPacket>) => void
+  // Every item still conforms to SensorRawPacket; Array<any> is required only
+  // at the uni-app JS/native callback boundary.
+  success?: (result: Array<any>) => void
   fail?: (error: RwfitFail) => void
   complete?: (result: any | null) => void
 }
@@ -322,7 +328,9 @@ export type SetBrightScreenTimeOptions = { timeSecond: number, success?: () => v
 export type SetVideoHidOptions = { hidOpen: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
 export type SetAlarmVibrationDurationOptions = { duration: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
 export type SensorRawControlOptions = { enabled: boolean, sensorType: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type SetAlarmOptions = { alarms: Array<Alarm>, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
+// uni-app exposes complex arrays from JS as Array<any>. Each item must conform
+// to Alarm and is normalized by the platform implementation before SDK use.
+export type SetAlarmOptions = { alarms: Array<any>, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
 export type ScheduleToggleOptions = { config: ScheduleToggle, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
 export type LedLevelOptions = { config: LedLevel, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
 export type BondOptions = { type: number, mac: string, success?: (result: boolean) => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }

@@ -17,7 +17,18 @@ const copy={zh:{latest:'最近一次',realtime:'实时检测',measurement:'实�
 function timeOf(value){return Number(value&&(
  value.time||value.timestamp||value.timestampSec||value.endTime||value.startTime
 ))||0}
-function valueOf(type,record){const items=record&&Array.isArray(record.items)?record.items:[];const item=items.length?items.slice().sort((a,b)=>timeOf(b)-timeOf(a))[0]:record||{};const keys={step:'totalSteps',hr:'hr',bo:'bloodOxy',hrv:'hrv',pressure:'pressure',bloodSugar:'bloodSugar',temp:'temp',muslimCount:'totalCount'};if(type==='bp')return item.systolic!=null?`${item.systolic}/${item.diastolic||0}`:null;if(type==='sleep')return record&&record.duration!=null?`${Math.round(Number(record.duration))} min`:null;const key=keys[type];return key&&item[key]!=null?item[key]:null}
+function valueOf(type,record){
+ // Day totals (totalSteps, totalCount, duration, ...) live on the record
+ // itself; the per-interval items[] entries use different field names
+ // (e.g. "steps"/"count"), so these two types must read the record directly.
+ if(type==='step')return record&&record.totalSteps!=null?record.totalSteps:null
+ if(type==='muslimCount')return record&&record.totalCount!=null?record.totalCount:null
+ if(type==='sleep')return record&&record.duration!=null?`${Math.round(Number(record.duration))} min`:null
+ const items=record&&Array.isArray(record.items)?record.items:[];const item=items.length?items.slice().sort((a,b)=>timeOf(b)-timeOf(a))[0]:record||{}
+ const keys={hr:'hr',bo:'bloodOxy',hrv:'hrv',pressure:'pressure',bloodSugar:'bloodSugar',temp:'temp'}
+ if(type==='bp')return item.systolic!=null?`${item.systolic}/${item.diastolic||0}`:null
+ const key=keys[type];return key&&item[key]!=null?item[key]:null
+}
 export default{
  data(){return{locale:getLocale(),type:'',definition:null,title:'',connected:false,measuring:false,busy:false,records:[],latestValue:'--',latestTime:'--'}},computed:{text(){return copy[this.locale]}},
  onLoad(options){this.type=options.type||'hr';this.definition=HEALTH_TYPES.find(item=>item.type===this.type)||HEALTH_TYPES[1];this.title=this.definition[this.locale];uni.setNavigationBarTitle({title:`${this.title} ${this.text.history}`});this.unsubscribe=subscribe(state=>this.applyState(state))},onShow(){this.applyState(snapshot())},onUnload(){if(this.unsubscribe)this.unsubscribe()},
