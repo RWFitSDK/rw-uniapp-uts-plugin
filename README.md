@@ -1,41 +1,39 @@
-# RWFIT BLE UTS Plugin
+# RWFIT BLE UTS 插件
 
-RWFIT smart-ring BLE plugin for uni-app, with one API for Android, iOS,
-HarmonyOS NEXT, and WeChat Mini Program.
+RWFIT 智能设备 BLE 插件，为 uni-app 提供统一 API，支持 Android、iOS、
+HarmonyOS NEXT 和微信小程序。
 
-[License](LICENSE)
-
-## Demo preview
+## 示例预览
 
 <p align="center">
-  <img src=".github/assets/IMG_0381.PNG" alt="RWFIT Health home screen showing health data tiles" width="300" />
+  <img src=".github/assets/IMG_0381.PNG" alt="RWFIT Health 首页健康数据卡片" width="300" />
   &nbsp;&nbsp;
-  <img src=".github/assets/IMG_0382.PNG" alt="Device screen showing firmware info and device functions" width="300" />
+  <img src=".github/assets/IMG_0382.PNG" alt="设备页面的固件信息和设备功能" width="300" />
 </p>
 
-<p align="center"><sub>Left: Home &mdash; health data overview. Right: Device &mdash; firmware info and device functions.</sub></p>
+<p align="center"><sub>左：健康首页 &mdash; 健康数据概览。右：设备页面 &mdash; 固件信息和设备功能。</sub></p>
 
-## Platforms
+## 支持平台
 
-| Platform | Requirement | SDK |
+| 平台 | 系统要求 | SDK |
 | --- | --- | --- |
-| Android | Android 8.0+ | Bundled AAR |
-| iOS | iOS 12.0+, physical device | Bundled framework |
-| HarmonyOS NEXT | API 12+ | Bundled HAR |
-| WeChat Mini Program | HBuilderX 5.15+ | Bundled Mini Program SDK |
+| Android | Android 8.0 及以上 | 内置 AAR |
+| iOS | iOS 12.0 及以上，需使用真机 | 内置 framework |
+| HarmonyOS NEXT | API 12 及以上 | 内置 HAR |
+| 微信小程序 | HBuilderX 5.15 及以上 | 内置小程序 SDK |
 
-## Included
+## 功能
 
-- BLE scan, connection, reconnection, and device state
-- Health measurement and historical-data synchronization
-- Workout control, live data, and reports
-- Device settings, alarms, sensors, notifications, and OTA
-- Bilingual Vue 3 demo application
+- BLE 扫描、连接、自动重连和设备状态管理
+- 健康测量和历史数据同步
+- 运动控制、实时数据和运动报告
+- 设备设置、闹钟、传感器、消息通知和 OTA 升级
+- 中英文双语 Vue 3 示例应用
 
-## Quick start
+## 快速开始
 
-Copy `uni_modules/rwfit-ble` into your uni-app project, or open this repository
-directly in HBuilderX.
+将 `uni_modules/rwfit-ble` 复制到你的 uni-app 项目中，或直接使用 HBuilderX
+打开本仓库。
 
 ```js
 import { initialize, startScan, onScanResult } from '@/uni_modules/rwfit-ble'
@@ -48,16 +46,19 @@ initialize({
 })
 ```
 
-Wait for `onFunctionMenu` before calling device business APIs. The bundled iOS
-framework is arm64-only and cannot be linked in the iOS Simulator. See the
-[module integration guide](uni_modules/rwfit-ble/readme.md) for API usage and
-platform-specific setup.
+调用设备业务 API 前，请先等待 `onFunctionMenu` 回调。内置的 iOS framework
+仅支持 arm64，无法在 iOS 模拟器中链接。
 
-Android and iOS native dependencies may require a UTS custom base. Replace the
-demo application identifiers with identifiers owned by your accounts before
-packaging. Signing files and private configuration are not included.
+Android 和 iOS 原生依赖可能需要使用 UTS 自定义基座。打包前，请将示例应用标识
+替换为你自己的账号所拥有的标识。本仓库不包含签名文件和私有配置。
 
-## Version
+## 相关项目
 
-- Plugin: `0.0.1`
-- HBuilderX: `5.15.0` or later
+如果需要使用 uni-app 原生 SDK 插件，请参考 [RW_UNI_plugin](https://github.com/RWFitSDK/RW_UNI_plugin) 项目。
+
+## 版本
+
+- 插件：`0.0.1`
+- HBuilderX：`5.15.0` 及以上
+
+[开源许可证](LICENSE)
