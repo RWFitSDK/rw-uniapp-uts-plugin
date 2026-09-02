@@ -18,7 +18,7 @@ HarmonyOS NEXT 和微信小程序。
 | 平台 | 系统要求 | SDK |
 | --- | --- | --- |
 | Android | Android 8.0 及以上 | 内置 AAR |
-| iOS | iOS 12.0 及以上，需使用真机 | 内置 framework |
+| iOS | iOS 12.0 及以上；支持模拟器构建和运行，蓝牙功能需真机 | 内置 XCFramework |
 | HarmonyOS NEXT | API 12 及以上 | 内置 HAR |
 | 微信小程序 | HBuilderX 5.15 及以上 | 内置小程序 SDK |
 
@@ -46,8 +46,8 @@ initialize({
 })
 ```
 
-调用设备业务 API 前，请先等待 `onFunctionMenu` 回调。内置的 iOS framework
-仅支持 arm64，无法在 iOS 模拟器中链接。
+调用设备业务 API 前，请先等待 `onFunctionMenu` 回调。内置 iOS XCFramework
+同时包含真机和模拟器切片；模拟器可用于构建和界面调试，但不能扫描或连接真实蓝牙设备。
 
 Android 和 iOS 原生依赖可能需要使用 UTS 自定义基座。打包前，请将示例应用标识
 替换为你自己的账号所拥有的标识。本仓库不包含签名文件和私有配置。

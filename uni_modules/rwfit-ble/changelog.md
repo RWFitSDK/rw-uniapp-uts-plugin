@@ -1,3 +1,8 @@
+## Unreleased
+
+- Replaced the iOS framework with an XCFramework containing device and
+  simulator slices, enabling iOS Simulator builds and execution.
+
 ## 0.0.1
 
 - Added the unified Flutter-compatible public contract.

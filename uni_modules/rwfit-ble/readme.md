@@ -9,12 +9,12 @@ HarmonyOS NEXT 和微信小程序。插件封装各端原生 SDK，并统一公�
 | 平台 | 最低环境 | 集成方式 |
 | --- | --- | --- |
 | Android | Android 8.0 / API 26 | 插件内置原生 AAR |
-| iOS | iOS 12.0 | 插件内置 `DHBleSDK.framework` |
+| iOS | iOS 12.0 | 插件内置 `DHBleSDK.xcframework` |
 | HarmonyOS NEXT | API 12 | 插件内置 `rw_ble_sdk.har` |
 | 微信小程序 | HBuilderX 5.15 编译工具链 | 插件内置微信 BLE SDK |
 
-iOS framework 仅包含 `arm64` 真机架构，需使用真机和自定义基座，不能在 iOS
-模拟器中链接。
+iOS XCFramework 同时包含真机 `arm64` 和模拟器 `arm64`/`x86_64` 切片，支持在
+iOS 模拟器中构建和运行；扫描和设备通信仍需使用真机验证。
 
 ## 核心能力
 
@@ -143,7 +143,7 @@ HarmonyOS 有原生事件源，在 iOS、微信小程序上为空订阅且不会
 ## 版本
 
 - 插件版本：`0.0.1`
-- 原生 SDK 发布族：`RW_SDK_V2.0.0_20260724`
+- 原生 SDK：Android `RW_SDK_V2.0.0_20260724`；iOS `RW_SDK_V2.0.0_20260831`
 - HBuilderX：`5.15.0` 或更高版本
 
 仓库说明：[README](../../README.md) · [License](../../LICENSE)
