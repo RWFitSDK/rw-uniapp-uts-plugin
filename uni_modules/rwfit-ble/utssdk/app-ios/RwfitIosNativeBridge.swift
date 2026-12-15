@@ -26,9 +26,12 @@ extension DHBpModeSetModel: RwfitTimedModel {}
     private var functionMenu: DeviceFuncV2Model?
     private var scanning = false
     private var scanWorkItem: DispatchWorkItem?
+    // Accessed only on the main queue, independent of page event listeners.
+    private var unbindCompletion: ((NSNumber, String, String) -> Void)?
+    private var unbindTimeout: DispatchWorkItem?
     private let stateLock = NSLock()
 
-    private var scanResultListener: ((String, String, NSNumber, String) -> Void)?
+    private var scanResultListener: ((String) -> Void)?
     private var scanFinishListener: (() -> Void)?
     private var connectStateListener: ((String, String, String, String, String) -> Void)?
     private var functionMenuListener: ((String, String, String, String) -> Void)?
@@ -87,7 +90,7 @@ extension DHBpModeSetModel: RwfitTimedModel {}
         DHBleCommand.getSDKVersion()
     }
 
-    @objc public func setScanResultListener(_ listener: @escaping (String, String, NSNumber, String) -> Void) {
+    @objc public func setScanResultListener(_ listener: @escaping (String) -> Void) {
         scanResultListener = listener
     }
 
@@ -162,6 +165,36 @@ extension DHBpModeSetModel: RwfitTimedModel {}
     }
 
     @objc public func disconnect() { DHBleCentralManager.disconnectDevice() }
+
+    private func unbind(_ completion: @escaping (NSNumber, String, String) -> Void) {
+        onMain {
+            let waitForClose = DHBleCentralManager.isConnected() || DHBleCentralManager.shareInstance().isAutoReconnecting
+            self.unbindCompletion = completion
+            DHBleCentralManager.setBindedStatus(false)
+            DHBleCentralManager.disconnectDevice()
+            guard self.unbindCompletion != nil else { return }
+            guard waitForClose else { self.finishUnbind(); return }
+            let timeout = DispatchWorkItem { [weak self] in
+                self?.finishUnbind(timedOut: DHBleCentralManager.isConnected())
+            }
+            self.unbindTimeout = timeout
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: timeout)
+        }
+    }
+
+    private func finishUnbind(timedOut: Bool = false) {
+        guard let completion = unbindCompletion else { return }
+        unbindTimeout?.cancel()
+        unbindTimeout = nil
+        unbindCompletion = nil
+        if timedOut {
+            completion(-1, "{}", "Disconnect timeout after unbind")
+            return
+        }
+        withState { functionMenu = nil }
+        completion(0, "{}", "success")
+    }
+
     @objc public func isConnected() -> Bool { DHBleCentralManager.isConnected() }
     @objc public func isReady() -> Bool {
         DHBleCentralManager.isConnected() && withState { functionMenu != nil }
@@ -171,25 +204,28 @@ extension DHBpModeSetModel: RwfitTimedModel {}
         reconnectLog("setBinded value=\(value) storedUUID=\(DHBleCentralManager.currentBindedUUID() ?? "") connected=\(DHBleCentralManager.isConnected())")
     }
 
-    @objc public func getPower(_ completion: @escaping (NSNumber, NSNumber, String) -> Void) {
+    @objc public func getPower(_ completion: @escaping (NSNumber, NSNumber, Bool, String) -> Void) {
         DHBleCommand.getBattery { code, data in
             guard code == 0, let model = data as? DHBatteryInfoModel else {
-                self.onMain { completion(NSNumber(value: code == 0 ? -1 : Int(code)), 0, "getPower failed") }
+                self.onMain { completion(NSNumber(value: code == 0 ? -1 : Int(code)), 0, false, "getPower failed") }
                 return
             }
-            self.onMain { completion(0, NSNumber(value: Int(model.battery)), "success") }
+            self.onMain { completion(0, NSNumber(value: model.battery), model.status == 1, "success") }
         }
     }
 
-    @objc public func getFirmware(_ completion: @escaping (NSNumber, String, String, String, String) -> Void) {
+    @objc public func getFirmware(_ completion: @escaping (NSNumber, String, String) -> Void) {
         DHBleCommand.getFirmwareVersion { code, data in
             guard code == 0, let model = data as? DHFirmwareVersionModel else {
-                self.onMain { completion(NSNumber(value: code == 0 ? -1 : Int(code)), "", "", "", "getFirmwareVersion failed") }
+                self.finish(completion, code: code == 0 ? -1 : code, action: "getFirmwareVersion")
                 return
             }
-            // Android's legacy FirmVersionBean names the firmware-version field `deviceNo`.
-            // Keep the public cross-platform mapping: deviceClazz=model, deviceNo=firmware version.
-            self.onMain { completion(0, model.deviceModel, model.firmwareVersion, model.uiVersion, "success") }
+            self.finish(completion, code: 0, value: [
+                "deviceClazz": model.deviceModel, "deviceNo": model.firmwareVersion,
+                "uiVersion": model.uiVersion, "customerModel": model.customerModel,
+                "deviceForm": model.deviceForm, "deviceBodyColor": model.deviceBodyColor,
+                "deviceSize": model.deviceSize
+            ], action: "getFirmwareVersion")
         }
     }
 
@@ -359,7 +395,27 @@ extension DHBpModeSetModel: RwfitTimedModel {}
     private func invokeDeviceSettings(_ method: String, values: [String: Any],
                                       completion: @escaping (NSNumber, String, String) -> Void) {
         let simple: (Int32, Any) -> Void = { [weak self] code, _ in self?.finish(completion, code: code, action: method) }
+        let numericSetting: (Int32, Any) -> Void = { [weak self] code, data in
+            guard let number = data as? NSNumber else {
+                self?.finish(completion, code: code == 0 ? -1 : code, action: method)
+                return
+            }
+            self?.finish(completion, code: code, value: number, action: method)
+        }
         switch method {
+        case "getCustomerModel":
+            DHBleCommand.getCustomerModel { [weak self] code, data in
+                guard let model = data as? String else {
+                    self?.finish(completion, code: code == 0 ? -1 : code, action: method)
+                    return
+                }
+                self?.finish(completion, code: code, value: ["model": model], action: method)
+            }
+        case "setCustomerModel": DHBleCommand.setCustomerModel(values["model"] as? String ?? "", block: simple)
+        case "getDeviceBodyColor": DHBleCommand.getDeviceBodyColor(numericSetting)
+        case "setDeviceBodyColor": DHBleCommand.setDeviceBodyColor(number(values["color"]), block: simple)
+        case "getDeviceSize": DHBleCommand.getDeviceSize(numericSetting)
+        case "setDeviceSize": DHBleCommand.setDeviceSize(number(values["size"]), block: simple)
         case "getAlarm":
             DHBleCommand.getAlarms { [weak self] code, data in
                 let alarms = (data as? [DHAlarmSetModel] ?? []).map { self?.alarmValue($0) ?? [:] }
@@ -418,7 +474,7 @@ extension DHBpModeSetModel: RwfitTimedModel {}
         case "syncAllHealthData": startHealthSync(completion)
         case "removeHealthDataCallback": forwardHealthSyncEvents = false; finish(completion, code: 0, action: method)
         case "ringOta": startOta(values["path"] as? String ?? "", completion: completion)
-        case "unbind": DHBleCentralManager.setBindedStatus(false); DHBleCentralManager.disconnectDevice(); finish(completion, code: 0, action: method)
+        case "unbind": unbind(completion)
         case "pushMessage": finish(completion, code: -7, action: method)
         case "setNotificationSwitch": setAncs(values, completion: completion)
         case "getNotificationSwitch": getAncs(completion)
@@ -650,24 +706,30 @@ extension DHBpModeSetModel: RwfitTimedModel {}
     }
 
     private func setAncs(_ values: [String: Any], completion: @escaping (NSNumber, String, String) -> Void) {
+        let removedSwitches = ["isMessenger", "isWechatWork", "isDingding", "isCalendar", "isViber",
+                               "isTumblr", "isSnapchat", "isPinterset", "isTiktok"]
+        if removedSwitches.contains(where: { values[$0] != nil }) {
+            finish(completion, code: -7, action: "setNotificationSwitch")
+            return
+        }
         let model = DHAncsSetModel()
         model.isCall = bool(values["isCall"]); model.isSMS = bool(values["isSMS"])
         model.isQQ = bool(values["isQQ"]); model.isWechat = bool(values["isWechat"])
-        model.isWhatsapp = bool(values["isWhatsapp"]); model.isMessenger = bool(values["isMessenger"])
-        model.isTwitter = bool(values["isTwitter"]); model.isLinkedin = bool(values["isLinkedin"])
-        model.isInstagram = bool(values["isInstagram"]); model.isFacebook = bool(values["isFacebook"])
-        model.isLine = bool(values["isLine"]); model.isWechatWork = bool(values["isWechatWork"])
-        model.isDingding = bool(values["isDingding"]); model.isEmail = bool(values["isEmail"])
-        model.isCalendar = bool(values["isCalendar"]); model.isViber = bool(values["isViber"])
-        model.isSkype = bool(values["isSkype"]); model.isKakaotalk = bool(values["isKakaotalk"])
-        model.isTumblr = bool(values["isTumblr"]); model.isSnapchat = bool(values["isSnapchat"])
-        model.isYoutube = bool(values["isYoutube"]); model.isPinterset = bool(values["isPinterset"])
-        model.isTiktok = bool(values["isTiktok"]); model.isGmail = bool(values["isGmail"])
-        model.isJLSinaWeiBo = bool(values["isJLSinaWeiBo"]); model.isJLBand = bool(values["isJLBand"])
-        model.isJLTelegram = bool(values["isJLTelegram"]); model.isJLBetween = bool(values["isJLBetween"])
-        model.isJLNavercafe = bool(values["isJLNavercafe"]); model.isJLNetflix = bool(values["isJLNetflix"])
-        model.isMax = bool(values["isMax"]); model.isVkim = bool(values["isVkim"])
-        model.isOther = bool(values["isOther"])
+        model.isWhatsapp = bool(values["isWhatsapp"]); model.isTwitter = bool(values["isTwitter"])
+        model.isLinkedin = bool(values["isLinkedin"]); model.isInstagram = bool(values["isInstagram"])
+        model.isFacebook = bool(values["isFacebook"]); model.isLine = bool(values["isLine"])
+        model.isEmail = bool(values["isEmail"]); model.isSkype = bool(values["isSkype"])
+        model.isKakaotalk = bool(values["isKakaotalk"]); model.isYoutube = bool(values["isYoutube"])
+        model.isGmail = bool(values["isGmail"]); model.isJLSinaWeiBo = bool(values["isJLSinaWeiBo"])
+        model.isJLBand = bool(values["isJLBand"]); model.isJLTelegram = bool(values["isJLTelegram"])
+        model.isJLBetween = bool(values["isJLBetween"]); model.isJLNavercafe = bool(values["isJLNavercafe"])
+        model.isJLNetflix = bool(values["isJLNetflix"]); model.isMax = bool(values["isMax"])
+        model.isVkim = bool(values["isVkim"]); model.isRuMail = bool(values["isRuMail"])
+        model.isYandexMail = bool(values["isYandexMail"]); model.isYandexTaxi = bool(values["isYandexTaxi"])
+        model.isVkontakte = bool(values["isVkontakte"]); model.isWildberries = bool(values["isWildberries"])
+        model.isOzon = bool(values["isOzon"]); model.isMakc = bool(values["isMakc"])
+        model.isYandexMarket = bool(values["isYandexMarket"]); model.isGosuslugi = bool(values["isGosuslugi"])
+        model.isYandexFood = bool(values["isYandexFood"]); model.isOther = bool(values["isOther"])
         DHBleCommand.ringSetAncs(model) { [weak self] code, _ in
             self?.finish(completion, code: code, action: "setNotificationSwitch")
         }
@@ -679,22 +741,23 @@ extension DHBpModeSetModel: RwfitTimedModel {}
                 return
             }
             let result: [String: Any] = [
-                "isCall": model.isCall, "isSMS": model.isSMS, "isQQ": model.isQQ,
-                "isWechat": model.isWechat, "isWhatsapp": model.isWhatsapp,
-                "isMessenger": model.isMessenger, "isTwitter": model.isTwitter,
+                "isCall": model.isCall, "isSMS": model.isSMS,
+                "isQQ": model.isQQ, "isWechat": model.isWechat,
+                "isWhatsapp": model.isWhatsapp, "isTwitter": model.isTwitter,
                 "isLinkedin": model.isLinkedin, "isInstagram": model.isInstagram,
                 "isFacebook": model.isFacebook, "isLine": model.isLine,
-                "isWechatWork": model.isWechatWork, "isDingding": model.isDingding,
-                "isEmail": model.isEmail, "isCalendar": model.isCalendar,
-                "isViber": model.isViber, "isSkype": model.isSkype,
-                "isKakaotalk": model.isKakaotalk, "isTumblr": model.isTumblr,
-                "isSnapchat": model.isSnapchat, "isYoutube": model.isYoutube,
-                "isPinterset": model.isPinterset, "isTiktok": model.isTiktok,
+                "isEmail": model.isEmail, "isSkype": model.isSkype,
+                "isKakaotalk": model.isKakaotalk, "isYoutube": model.isYoutube,
                 "isGmail": model.isGmail, "isJLSinaWeiBo": model.isJLSinaWeiBo,
                 "isJLBand": model.isJLBand, "isJLTelegram": model.isJLTelegram,
                 "isJLBetween": model.isJLBetween, "isJLNavercafe": model.isJLNavercafe,
                 "isJLNetflix": model.isJLNetflix, "isMax": model.isMax,
-                "isVkim": model.isVkim, "isOther": model.isOther
+                "isVkim": model.isVkim, "isRuMail": model.isRuMail,
+                "isYandexMail": model.isYandexMail, "isYandexTaxi": model.isYandexTaxi,
+                "isVkontakte": model.isVkontakte, "isWildberries": model.isWildberries,
+                "isOzon": model.isOzon, "isMakc": model.isMakc,
+                "isYandexMarket": model.isYandexMarket, "isGosuslugi": model.isGosuslugi,
+                "isYandexFood": model.isYandexFood, "isOther": model.isOther
             ]
             self.finish(completion, code: code, value: result, action: "getNotificationSwitch")
         }
@@ -715,19 +778,20 @@ extension DHBpModeSetModel: RwfitTimedModel {}
         center.addObserver(self, selector: #selector(handleMeasureState(_:)), name: NSNotification.Name(rawValue: BluetoothNotificationHealthRingMeasureStateChange), object: nil)
         center.addObserver(self, selector: #selector(handleCamera(_:)), name: NSNotification.Name(rawValue: BluetoothNotificationCameraTakePicture), object: nil)
         center.addObserver(self, selector: #selector(handleWorkout(_:)), name: NSNotification.Name(rawValue: BluetoothNotificationRingRuningData), object: nil)
-        center.addObserver(self, selector: #selector(handleTouch(_:)), name: NSNotification.Name(rawValue: BluetoothNotificationTouchEvent), object: nil)
+        center.addObserver(self, selector: #selector(handleDevicePush(_:)), name: NSNotification.Name(rawValue: BluetoothNotificationProtocolPush), object: nil)
         center.addObserver(self, selector: #selector(handleSensor(_:)), name: NSNotification.Name(rawValue: BluetoothNotificationSensorRawData), object: nil)
         center.addObserver(self, selector: #selector(handleSensorStop(_:)), name: NSNotification.Name(rawValue: BluetoothNotificationHealthRingSenorStopChange), object: nil)
         center.addObserver(self, selector: #selector(handleAlert(_:)), name: NSNotification.Name(rawValue: BluetoothNotificationRingHealthOverAlert), object: nil)
     }
 
     @objc private func handleMeasureState(_ notification: Notification) {
-        if (notification.userInfo?["ringMeasure"] as? NSNumber)?.intValue == 0 { emit("realtimeMeasureComplete", [:]) }
+        guard (notification.userInfo?["ringMeasure"] as? NSNumber)?.intValue == 0 else { return }
+        emit("realtimeMeasureComplete", ["errorCode": number(notification.userInfo?["code"])])
     }
     @objc private func handleMeasureValue(_ notification: Notification) {
         let raw = notification.userInfo as? [String: Any] ?? [:]
         let native = BleKey(rawValue: UInt16(clamping: number(raw["dataType"])))
-        let mapping = [BLE_KEY_APP_REAL_TIME_HR_DATA: 1, BLE_KEY_APP_REAL_TIME_BLOOD_OXYGEN_DATA: 3, BLE_KEY_APP_REAL_TIME_BP_DATA: 4, BLE_KEY_APP_REAL_TIME_STRESS_DATA: 8, BLE_KEY_APP_REAL_BLOOD_SUGAR_DATA: 9, BLE_KEY_APP_REAL_TIME_MUSLIM_COUNT: 10, BLE_KEY_APP_REAL_TIME_HRV_DATA: 13]
+        let mapping = [BLE_KEY_APP_REAL_TIME_HR_DATA: 1, BLE_KEY_APP_REAL_TIME_BLOOD_OXYGEN_DATA: 3, BLE_KEY_APP_REAL_TIME_BP_DATA: 4, BLE_KEY_APP_REAL_TIME_STRESS_DATA: 8, BLE_KEY_APP_REAL_BLOOD_SUGAR_DATA: 9, BLE_KEY_APP_REAL_TIME_HRV_DATA: 13]
         guard let type = mapping[native] else { return }
         let timestamp = timestampValue(raw["timestamp"])
         var result: [String: Any] = ["dataType": type, "time": timestamp > 0 ? timestamp : Int64(Date().timeIntervalSince1970)]
@@ -754,7 +818,35 @@ extension DHBpModeSetModel: RwfitTimedModel {}
         if key == 2 { return "fallDetected" }; guard key == 1 else { return "unknown" }
         return touch == 1 ? "singleTap" : touch == 2 ? "doubleTap" : touch == 3 ? "tripleTap" : touch == 4 ? "longPress" : touch == 5 ? "swing" : "unknown"
     }
-    @objc private func handleTouch(_ notification: Notification) { let d = notification.userInfo as? [String: Any] ?? [:]; let key = number(d["keyType"]), touch = number(d["touchType"]); emit("touchEvent", ["keyType": key, "touchType": touch, "action": touchAction(key, touch)]) }
+    @objc private func handleDevicePush(_ notification: Notification) {
+        guard let info = notification.userInfo, let type = info["dataType"] as? NSNumber,
+              let value = info["dataValue"] else { return }
+        switch DHDevicePushType(rawValue: type.uint16Value) {
+        case DHDevicePushTypePower:
+            guard let model = value as? DHBatteryInfoModel else { return }
+            emit("batteryChanged", ["power": model.battery, "charging": model.status == 1])
+        case DHDevicePushTypeCountControl:
+            guard let armed = value as? NSNumber else { return }
+            emit("countControl", ["armed": armed.boolValue])
+        case DHDevicePushTypeRecordStatus:
+            guard let record = value as? [String: Any] else { return }
+            let status = number(record["status"])
+            emit("recordStatus", [
+                "status": status, "recording": (record["isRecording"] as? NSNumber)?.boolValue ?? (status == 1),
+                "startTime": timestampValue(record["startTime"]), "duration": number(record["duration"]),
+                "totalCapacity": number(record["totalCapacity"]), "remainingCapacity": number(record["remainingCapacity"])
+            ])
+        case DHDevicePushTypeMuslimCount:
+            guard let item = value as? [String: Any] else { return }
+            emit("realtimeData", ["dataType": 10, "dataValue": measurementValue(item["value"]),
+                                  "time": timestampValue(item["timestamp"])])
+        case DHDevicePushTypeTouchEvent:
+            guard let event = value as? [String: Any] else { return }
+            let key = number(event["keyType"]), touch = number(event["touchType"])
+            emit("touchEvent", ["keyType": key, "touchType": touch, "action": touchAction(key, touch)])
+        default: break
+        }
+    }
     @objc private func handleSensor(_ notification: Notification) { emit("sensorRawData", sensorValue(notification.userInfo as? [String: Any] ?? [:])) }
     @objc private func handleSensorStop(_ notification: Notification) { emit("sensorRawStopped", ["reason": 0]) }
     @objc private func handleAlert(_ notification: Notification) {
@@ -766,8 +858,12 @@ extension DHBpModeSetModel: RwfitTimedModel {}
         guard withState({ scanning }) else { return }
         for item in peripherals {
             cache(item)
-            let name = item.name, mac = item.macAddr, rssi = NSNumber(value: -abs(Int(item.rssi))), uuid = item.uuid
-            onMain { [weak self] in self?.scanResultListener?(name, mac, rssi, uuid) }
+            let json = jsonString([
+                "name": item.name, "mac": item.macAddr, "uuid": item.uuid, "rssi": -abs(item.rssi),
+                "deviceClazz": item.deviceModel, "batteryStatus": item.batteryStatus,
+                "deviceForm": item.deviceForm, "deviceBodyColor": item.deviceBodyColor, "deviceSize": item.deviceSize
+            ])
+            onMain { [weak self] in self?.scanResultListener?(json) }
         }
     }
 
@@ -790,19 +886,31 @@ extension DHBpModeSetModel: RwfitTimedModel {}
         withState { functionMenu = model }
         let name = peripheral.name, mac = peripheral.macAddr, uuid = peripheral.uuid
         let json = jsonString(menuDictionary(model))
-        onMain { [weak self] in self?.functionMenuListener?(name, mac, uuid, json) }
+        onMain { [weak self] in
+            // A disconnect may have cleared the menu while this callback was queued.
+            guard let self, self.withState({ self.functionMenu === model }) else { return }
+            self.functionMenuListener?(name, mac, uuid, json)
+        }
     }
 
-    public func centralManagerDidDisconnect(_ peripheral: CBPeripheral) {
-        reconnectLog("native didDisconnect uuid=\(peripheral.identifier.uuidString)")
+    public func centralManagerDidDisconnectPeripheral(_ peripheral: CBPeripheral, reason: DHBleDisconnectReason) {
+        reconnectLog("native didDisconnect uuid=\(peripheral.identifier.uuidString) reason=\(reason.rawValue)")
         withState { functionMenu = nil }
-        emitState("disconnected", peripheral: peripheral, reason: "")
+        let detail: String
+        switch reason {
+        case .manualDisconnect: detail = "MANUAL_DISCONNECT"
+        case .passwordAuthFailed: detail = "PASSWORD_AUTH_FAILED"
+        default: detail = "DISCONNECTED"
+        }
+        emitState("disconnected", peripheral: peripheral, reason: detail)
+        onMain { if !DHBleCentralManager.isConnected() { self.finishUnbind() } }
     }
 
-    public func centralManagerDidFailed(_ peripheral: CBPeripheral) {
+    public func centralManagerDidFailedPeripheral(_ peripheral: CBPeripheral) {
         reconnectLog("native didFailed uuid=\(peripheral.identifier.uuidString)")
         withState { functionMenu = nil }
         emitState("failed", peripheral: peripheral, reason: "unknown")
+        onMain { if !DHBleCentralManager.isConnected() { self.finishUnbind() } }
     }
 
     private func finishScanIfNeeded() {
@@ -868,6 +976,10 @@ extension DHBpModeSetModel: RwfitTimedModel {}
             "isBrightScreenSleepTime": model.isBackLightSleepMode,
             "isBrightScreenTime": model.isBackLight,
             "isSupportWorkout": model.isSupportWorkout3,
+            "isSupportCountControl": model.isSupportCountControl,
+            "isSupportCustomerModel": model.isSupportCustomerModel,
+            "isSupportDeviceBodyColor": model.isSupportDeviceBodyColor,
+            "isSupportDeviceSize": model.isSupportDeviceSize,
             "isRememberSwitch": model.isSupportMuslimCountSwitch,
             "isSupportHrReminder": alert,
             "isSupportBoReminder": alert,

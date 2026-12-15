@@ -8,19 +8,22 @@
 #ifndef DHBleCommandEnums_h
 #define DHBleCommandEnums_h
 
+#import <Foundation/Foundation.h>
+
 
 //健康数据广播
 #define BluetoothNotificationHealthDataChange @"BluetoothNotificationHealthDataChange"
 
 #define BluetoothNotificationHealthRingMeasureValueChange @"BluetoothNotificationHealthRingMeasureValueChange"
-// Protocol flag 0x21 设备主动推送；userInfo: dataType(DHDevicePushType)、dataValue、timestamp(Unix毫秒)
+// 设备主动推送；userInfo: dataType、dataValue、timestamp(Unix毫秒)
 #define BluetoothNotificationProtocolPush @"BluetoothNotificationProtocolPush"
 //健康戒指手动测量改变
+// userInfo: ringMeasure(1开始/0结束)、dataType(检测类型)；结束时code为SendStateCode，未佩戴为SendState_NotWorn。
+// userInfo: ringMeasure (1 started / 0 ended), dataType; on completion, code is SendStateCode.
 #define BluetoothNotificationHealthRingMeasureStateChange @"BluetoothNotificationHealthRingMeasureStateChange"
 
+// userInfo: reason，1=App主动停止，2=采集完成，9=未佩戴；启动/关闭成功应答不发送此通知。
 #define BluetoothNotificationHealthRingSenorStopChange @"BluetoothNotificationHealthRingSenorStopChange"
-
-#define BluetoothNotificationTouchEvent @"BluetoothNotificationTouchEvent"
 
 //开始寻找手机通知
 #define BluetoothNotificationFindPhoneStart @"BluetoothNotificationFindPhoneStart"
@@ -66,250 +69,50 @@ typedef enum : NSUInteger {
     SendState_Failed,
     SendState_DuplicateSend, //重复发送
     SendState_NotSupport, //不支持
+    SendState_NotWorn = 9, //检测结束，设备未佩戴 / Measurement ended: device not worn
     SendState_Max
 } SendStateCode;
 
 
-typedef enum : UInt8 {
-    BLE_COMMAND_UPDATE = 0x01,
-    BLE_COMMAND_SET,
-    BLE_COMMAND_CONNECT,
-    BLE_COMMAND_PUSH,
-    BLE_COMMAND_DATA,
-    BLE_COMMAND_CONTROL,
-    BLE_COMMAND_IO,
-    JLBLECmd_MAX
-} BleCommand;
-
-typedef enum : UInt8 {
-    BLE_KEY_FLAG_UPDATE = 0x00, //改(写)操作，指令版本0
-    BLE_KEY_FLAG_READ = 0x10, //查(读)操作，指令版本0
-    BLE_KEY_FLAG_READ_CONTINUE = 0x11,
-    BLE_KEY_FLAG_CREATE = 0x20, //增操作，指令版本0
-    BLE_KEY_FLAG_DELETE = 0x30, //删操作，指令版本0
-    BLE_KEY_FLAG_NONE
-} BleKeyFlag;
-
+/// 对外接口与数据通知使用的类型值 / Values used by public APIs and data notifications.
 typedef enum : UInt16 {
-    // UPDATE
-     BLE_KEY_OTA = 0x0101,
-     BLE_KEY_XMODEM = 0x0102,
-
-     // SET
-     BLE_KEY_TIME = 0x0201,
-     BLE_KEY_TIME_ZONE = 0x0202,
-     BLE_KEY_POWER = 0x0203,
-     BLE_KEY_FIRMWARE_VERSION = 0x0204,
-     BLE_KEY_BLE_ADDRESS = 0x0205,
-     BLE_KEY_USER_PROFILE = 0x0206,
-     BLE_KEY_STEP_GOAL = 0x0207,
-     BLE_KEY_BACK_LIGHT = 0x0208,
-     BLE_KEY_SEDENTARINESS = 0x0209,
-     BLE_KEY_NO_DISTURB_RANGE = 0x020A,
-     BLE_KEY_VIBRATION = 0x020B,
-     BLE_KEY_GESTURE_WAKE = 0x020C,
-     BLE_KEY_HR_ASSIST_SLEEP = 0x020D,
-     BLE_KEY_HOUR_SYSTEM = 0x020E,
-     BLE_KEY_LANGUAGE = 0x020F,
-     BLE_KEY_ALARM = 0x0210,
-     BLE_KEY_UNIT = 0x0211,
-     BLE_KEY_COACHING = 0x0212,
-     BLE_KEY_FIND_PHONE = 0x0213,
-     BLE_KEY_NOTIFICATION_REMINDER = 0x0214,
-     BLE_KEY_ANTI_LOST = 0x0215,
-     BLE_KEY_HR_MONITORING = 0x0216,
-     BLE_KEY_UI_PACK_VERSION = 0x0217,
-     BLE_KEY_LANGUAGE_PACK_VERSION = 0x0218,
-     BLE_KEY_SLEEP_QUALITY = 0x0219,
-     BLE_KEY_GIRL_CARE = 0x021A,
-     BLE_KEY_TEMPERATURE_DETECTING = 0x021B,
-     BLE_KEY_TEMPERATURE_UNIT = 0x021D,
-     BLE_KEY_DATE_FORMAT = 0x21E,
-     BLE_KEY_AGPS_PREREQUISITE = 0x0220, // AGPS前置条件，对应BleAgpsPrerequisite
-     BLE_KEY_DRINK_WATER_SITE = 0x0221,
-     BLE_KEY_SHUT_DOWN = 0x0222,         // APP下发关机命令
-     BLE_KEY_APP_WORKOUT_DATA = 0x0223,
-     BLE_KEY_APP_REAL_TIME_HR_DATA = 0x0224,
-     BLE_KEY_SPO2_MONITORING = 0x0225, //血氧定时监测设置
-     BLE_KEY_HANDWASHING_SITE = 0x0226,
-     // 设备支持外置多表盘时，因为IO协议的限制，无法包含表盘id信息，所以发送表盘文件前先发送该指令提前告知表盘id
-     BLE_KEY_WATCHFACE_ID = 0x0227,
-     BLE_KEY_IBEACON_SWITCH = 0x0228,
-     BLE_KEY_QR_BASECONVERT = 0x0229,
-     BLE_KEY_APP_REAL_TIME_TEMPERATURE_DATA = 0x0230,
-     BLE_KEY_APP_REAL_TIME_BP_DATA = 0x0231,
-     BLE_KEY_APP_TEMPERATURE_CALIBRATION = 0x0232,   /// 温度标定
-     BLE_KEY_PARENTAL_CONTROL = 0x0233,
-     BLE_KEY_FIND_WATCH = 0x0234,//找手表命令
-     BLE_KEY_WATCH_PASSWORD = 0x0235,//设置手表密码锁
-     BLE_KEY_WATCH_MEASURE = 0x0236,//设置手表进入测量界面
-     BLE_KEY_POWER_SAVING_MODE = 0x0237,//设置手表进入省电模式
-     BLE_KEY_ALCOHOL_THRESHOLD = 0x0238,//酒精测量阈值
-     BLE_KEY_CAL_GOAL = 0x0239,
-     BLE_KEY_DISTANCE_GOAL = 0x023A,
-     BLE_KEY_SLEEP_GOAL = 0x023B,
-     BLE_KEY_LOVETAP_CONTACTS = 0x023C,
-     BLE_KEY_MEDICINE = 0x023D,
-     BLE_KEY_WATCH_INFO = 0x023E,
-     BLE_KEY_HEARTRATE_ALERT = 0x023F,
-     BLE_KEY_DYNAMIC_SLEEP_TIME = 0x0240,
-     BLE_KEY_SCREEN_SAVER_SET = 0x0241,
-     BLE_KEY_BT_NAME = 0x0242,
-     BLE_KEY_MEDICINE_2 = 0x0246,
- #ifdef PRODUCT_S1PRO_V2
-     BLE_KEY_MATCH_SET = 0x0247,
- #endif
-     BLE_KEY_WATCH_STATUS_INFO = 0x0249,
- #ifdef MID_ALIOS_UPAY_SUPPORT
-     BLE_KEY_UPAY_INFO = 0x024A,
- #endif
-     BLE_KEY_VOICE_DATA = 0x024B,
-     BLE_KEY_WORSHIP_ANGLE = 0x024C,
-     BLE_KEY_APP_REAL_TIME_ACTIVITY_DATA = 0x024D,
-     BLE_KEY_APP_REAL_TIME_BLOOD_OXYGEN_DATA = 0x024E,
-     BLE_KEY_APP_REAL_TIME_STRESS_DATA = 0x024F,
-     BLE_KEY_APP_CHATGPT_TYPE = 0x0250,
-     BLE_KEY_APP_CHATGPT_ANSWER = 0x0251,
-     BLE_KEY_APP_PRAYER_TIME_SYNC = 0x0252,  //祈祷闹钟
-     BLE_KEY_APP_REAL_TIME_MUSLIM_COUNT = 0x0253, //Muslim计数实时数据
-     BLE_KEY_MUSLIM_COUNT_GOAL = 0x0260, //计数目标
-     BLE_KEY_VAPER_POWER = 0x0261, //电子烟功率设置
-     BLE_KEY_VAPER_OHM = 0x0262,//电子烟阻值获取及广播
-     BLE_KEY_FUNCTION_LIST_V2 = 0x0263,//功能表V2
-     BLE_KEY_RING_HID = 0x0264,//戒指视频功能(HID)开启与关闭
-     BLE_KEY_RING_BT_NAME = 0x0265, //戒指修改名字
-     BLE_KEY_RING_LED_LIGHT = 0x0266, //戒指LED亮度  1字节开关+1字节等级
-     BLE_KEY_RING_FACTORY_IN = 0x0267, //1进戒指工厂模式, 0退出
-     BLE_KEY_RING_WEAR_HAND = 0x0268, //戒指佩戴左右手  0 左手 1右手
-     BLE_KEY_APP_REAL_TIME_HRV_DATA  = 0x0269,
-     BLE_KEY_HRV_MONITORING = 0x026A, //HRV定时检测
-     BLE_KEY_STRESS_MONITORING = 0x026B,//压力监测
-     BLE_KEY_APP_REAL_BLOOD_SUGAR_DATA = 0x026C,//血糖实时开关
-     BLE_KEY_CHILD_APP_SWITCH = 0x026D, //游戏手表应用控制开关(游戏 、睡前故事、音乐、学习卡片、有声故事)
-     BLE_KEY_BLOOD_SUGAR_MONITORING = 0x026E,
-     BLE_KEY_MUSLIM_COUNT_CLEAR = 0x026F, //Muslim清除
-
-     BLE_KEY_BACK_LIGHT_SPEC = 0x0272, //有连接APP时的亮屏时长，以分钟为单位
-     BLE_KEY_REMIND_TIME = 0x0273, //目标达成提醒的时长设置
-     BLE_KEY_ENTER_OR_EXIT_WORKOUT = 0x0274, //1 进入多运动, 0退出多运动
-     BLE_KEY_IS_PRAYER_AWAKE = 0x0275, //Muslim朝拜闹钟时间段是否已清醒
-     BLE_KEY_SET_COUNT = 0x0276, //可设置Muslim计数 数量; 测试与调试时使用.
-     BLE_KEY_SET_WATCHFACE_ID = 0x0277,//获取表盘ID，app表盘切换功能
-     BLE_KEY_SET_COUNT_SWITCH = 0x0278, //可设置Muslim计数设备上是否启用开关
-     BLE_KEY_SET_HR_ALERT = 0x0279, //心率超过160，血氧低于94%报警, 开关+数值
-     BLE_KEY_SET_SPO2_ALERT = 0x027a,//用户可以自由设置报警数值, 开关+数值
-     BLE_KEY_APP_REAL_ALERT = 0x027b, //超出数值实时提醒, 类型(0HR,1SP02) + 测出的值
-     BLE_KEY_BLOOD_PRESSURE_MONITORING = 0x027C,
-     BLE_KEY_GESTURE_FALL_DETECT = 0x027D, // 设置开启或关闭跌落提醒
-     BLE_KEY_PPG_MONITORING = 0x027E,       // PPG定时监测
-     BLE_KEY_MUSLIM_TIME_DISPLAY_MODE = 0x027F, //Muslim 固件增加时间可选项 1：每次唤醒都先显示时间，再进入计数模式，2：时间永不显示， 3:戒指休眠10分钟后，再次唤醒时显示时间。默认3
-     BLE_KEY_MUSLIM_COUNT_RESET_MODE = 0x0280, //Muslim 戒指清零方式 0:保持现状(默认) 1:允许戒指长按清零
-     BLE_KEY_GET_RESTING_HEALTH_DATA = 0x0281, //静息数据获取(心率,HRV,血氧)
-     BLE_KEY_ALARM_VIBRATION_DURATION = 0x0282,// 闹钟震动时长设置
-     BLE_KEY_VIBRATION_INTERVAL = 0x0283,   // 震动间隔时长设置
-     BLE_KEY_COUNT_REMINDER_INTERVAL = 0x0284, // 计数提醒间隔设置
-     BLE_KEY_SCREEN_CONTROL = 0x0285, // 即时屏幕亮灭控制
-
-     REALTIME_LOG = 0x02F9,
-     BLE_KEY_GSENSOR_OUTPUT = 0x02FA, // 1: 开启GSensor输出；2: 关闭GSensor输出
-     BLE_KEY_GSENSOR_RAW = 0x02FB,    // G-Sensor原始数据
-     BLE_KEY_MOTION_DETECT = 0x02FC, // G-Sensor动作检测数据，n组√(x1 - x0)² + (y1 - y0)² + (z1 - z0)²，带符号16位整数
-     BLE_KEY_LOCATION_GGA = 0x02FD, // 设备定位GGA数据
-     BLE_KEY_RAW_SLEEP = 0x02FE, // 睡眠算法的原始数据
-     BLE_KEY_NO_DISTURB_GLOBAL = 0x02FF,
-
-
-     // CONNECT
-     BLE_KEY_IDENTITY = 0x0301,     // 身份，代表绑定的意思
-     BLE_KEY_SESSION = 0x0302,      // 会话，代表登陆的意思
-     BLE_KEY_REQUEST_PAIR = 0x0303, // 请求配对
-     BLE_KEY_DEVICE_PASSWORD = 0x0304, // 设备密码认证、修改与授权重置
-
-     // PUSH
-     BLE_KEY_NOTIFICATION = 0x0401,
-     BLE_KEY_MUSIC_CONTROL = 0x0402,
-     BLE_KEY_SCHEDULE = 0x0403,
-     BLE_KEY_WEATHER_REALTIME = 0x0404,
-     BLE_KEY_WEATHER_FORECAST = 0x0405,
-     BLE_KEY_HID_COMMAND = 0x0406,
-     BLE_KEY_WORLD_CLOCK = 0x0407, // 世界时钟
-     BLE_KEY_STOCK = 0x0408, // 股票
-     BLE_KEY_SMS_QUICK_REPLY_CONTENT = 0x0409, // 短信快捷回复内容
-     BLE_KEY_NOTIFICATION2 = 0x040A,
-     BLE_KEY_NEWSFEED = 0x040B,
-     BLE_KEY_WEATHER_REALTIME2 = 0x040C, //新的实时天气协议
-     BLE_KEY_WEATHER_FORECAST2 = 0x040D, //新的天气预报协议
-
-     // DATA
-     BLE_KEY_DATA_ALL = 0x05ff, // 实际协议中并没有该指令，该指令只是用来同步所有数据
-     BLE_KEY_ACTIVITY_REALTIME = 0x0501,
-     BLE_KEY_ACTIVITY = 0x0502,
-     BLE_KEY_HEART_RATE = 0x0503,
-     BLE_KEY_BLOOD_PRESSURE = 0x0504,
-     BLE_KEY_SLEEP = 0x0505,
-     BLE_KEY_WORKOUT = 0x0506,
-     BLE_KEY_LOCATION = 0x0507,
-     BLE_KEY_TEMPERATURE = 0x0508,
-     BLE_KEY_BLOOD_OXYGEN = 0x0509,
-     BLE_KEY_HRV = 0x050A,
-     BLE_KEY_LOG = 0x050B,
-     BLE_KEY_STRESS = 0x050D,
-     BLE_KEY_WORKOUT2 = 0x050E,
-
- #ifdef PRODUCT_S1PRO
-     BLE_KEY_MATCH_DATA = 0x050F,
- #endif
-     BLE_KEY_BLOOD_SUGAR = 0x0510,
- #ifdef PRODUCT_S1PRO_V2
-     BLE_KEY_MATCH_DATA2 = 0x0516,//比赛数据 v2版本
- #endif
-    BLE_KEY_MUSLIM_COUNT = 0x0517, //穆斯林计数
-    BLE_KEY_VAPER_POWER_DATA = 0x0518, //电子烟功率首页显示,绑定配置表里使用.
-    BLE_KEY_VAPER_BATTERY_DATA = 0x0519, //电子烟电量首页显示,绑定配置表里使用.
-    BLE_KEY_ACTIVITY_CURRENT_DAY = 0x051A,//传送当前当天步数给APP 第一个item 当天总步数 后面每个小时明细
-    BLE_KEY_SMOKING_DETAIL_DATA = 0x051B,//电子烟明细数据(抽烟次数与时长)
-    BLE_KEY_WORKOUT3 = 0x051C, //戒指多运动数据,带有心率详情数据;区别与BLE_KEY_WORKOUT2
-    BLE_KEY_SMOKING_DETAIL_DATA_CURRENT_DAY = 0x051D, //电子烟明细数据,当天数据
-    BLE_KEY_SENSOR_HISTORY_RAW = 0x051E,    // Sensor原始数据 历史方式获取
-
-     // CONTROL
-     BLE_KEY_CAMERA = 0x0601,
-     BLE_KEY_REQUEST_LOCATION = 0x0602,
-     BLE_KEY_CALL = 0x0603,
-     BLE_KEY_APP_WORKOUT_CONTROL = 0x0604,
-     BLE_KEY_CLASSIC_BLUETOOTH_CONTROL = 0x0605,
-     BLE_KEY_IBEACON_CONTROL = 0x0606,
-     BLE_KEY_SMS_QUICK_REPLY = 0x0607,
-     BLE_KEY_LOVETAP = 0x0608,
-     BLE_KEY_APP_DATA_CONTROL = 0x0609, //健康数据检测控制 DATA Key + start/end
-
-     BLE_KEY_APP_CONTROL_COUNT = 0x0610,//APP控制戒指在线进入念珠模式, 2字节目标值+2字节初始值(小端)
-     BLE_KEY_COUPLE_INTERACTION = 0x0611, //情侣功能互动
-     BLE_KEY_APP_FOREGROUND_BACKGROUND = 0x0612, //app进前后台 1 前台 2后台; 实时更新步数等需要.
-
-     // TEST
-     BLE_KEY_FACTORYTEST = 0x0A0A, // 工厂测试与校正
-
-     // IO
-     BLE_KEY_WATCH_FACE = 0x0701,
-     BLE_KEY_AGPS_FILE = 0x0702,
-     BLE_KEY_FONT_FILE = 0x0703,
-     BLE_KEY_CONTACT = 0x0704,
-     BLE_KEY_UI_FILE = 0x0705,
-     BLE_KEY_UPLOAD_FILE = 0x0706,
-     BLE_KEY_LANGUAGE_FILE = 0x0707,
-     BLE_KEY_BRAND_INFO_FILE = 0x0708,
-     BLE_KEY_QR_CODE_FILE = 0x0709,
-     BLE_KEY_THIRD_APP_DATA = 0x070A, //第三方应用的数据
-     BLE_KEY_ALL_BIN_DATA = 0x070B, //大包升级(所有bin组合)
-     BLE_KEY_ALL_BIN_DATA_PXI = 0x070C, //原相大包升级(所有bin组合)
-     BLE_KEY_NONE = 0xffff
+    // 健康检测类型 / Health measurement types
+    BLE_KEY_HEART_RATE = 0x0503,
+    BLE_KEY_BLOOD_PRESSURE = 0x0504,
+    BLE_KEY_TEMPERATURE = 0x0508,
+    BLE_KEY_BLOOD_OXYGEN = 0x0509,
+    BLE_KEY_HRV = 0x050A,
+    BLE_KEY_STRESS = 0x050D,
+    BLE_KEY_BLOOD_SUGAR = 0x0510,
+    // 实时健康数据类型 / Real-time health data types
+    BLE_KEY_APP_REAL_TIME_HR_DATA = 0x0224,
+    BLE_KEY_APP_REAL_TIME_TEMPERATURE_DATA = 0x0230,
+    BLE_KEY_APP_REAL_TIME_BP_DATA = 0x0231,
+    BLE_KEY_APP_REAL_TIME_ACTIVITY_DATA = 0x024D,
+    BLE_KEY_APP_REAL_TIME_BLOOD_OXYGEN_DATA = 0x024E,
+    BLE_KEY_APP_REAL_TIME_STRESS_DATA = 0x024F,
+    BLE_KEY_APP_REAL_TIME_MUSLIM_COUNT = 0x0253,
+    BLE_KEY_APP_REAL_TIME_HRV_DATA = 0x0269,
+    BLE_KEY_APP_REAL_BLOOD_SUGAR_DATA = 0x026C,
+    // 运动数据通知类型 / Workout notification types
+    BLE_KEY_APP_WORKOUT_DATA = 0x0223,
+    BLE_KEY_ENTER_OR_EXIT_WORKOUT = 0x0274,
 } BleKey;
 
-/// SDK 已公开支持的设备主动推送(Protocol flag 0x21)类型。
-/// 枚举值与对应协议 Key 保持一致，便于跨端识别以及与日志、抓包直接对应。
+/// 设备主动推送类型 / Device push notification types.
 typedef enum : UInt16 {
-    DHDevicePushTypePower = BLE_KEY_POWER
+    DHDevicePushTypePower = 0x0203,
+    DHDevicePushTypeRecordStatus = 0x0802,
+    /// 触摸事件: keyType为1触摸/2跌落/3 SOS/4连续点击；keyType=1且touchType=6为Release(长按后松手)。连续点击时touchType为次数(1-9)，SOS时不使用。
+    DHDevicePushTypeTouchEvent = 0x0406,
+    /// 实时录音音频: dataValue为NSDictionary, sequence(0-255循环序号)+audioData(NSData原始音频字节)。
+    DHDevicePushTypeRecordRealtimeData = 0x0806,
+    /// 计数识别状态: dataValue为NSNumber(BOOL), YES=Arm NO=Disarm。
+    DHDevicePushTypeCountControl = 0x0615,
+    /// 赞念实时计数: dataValue为NSDictionary, timestamp(Unix秒)+value(累计计数), 每项一条通知。
+    DHDevicePushTypeMuslimCount = 0x0253,
+    /// dataValue为DHGratitudeRoundModel，TXY儿童感恩状态推送。
+    DHDevicePushTypeGratitudeState = 0x0901
 } DHDevicePushType;
 
 typedef enum {
@@ -473,9 +276,6 @@ typedef enum {
     BLE_ACTIVITY_KHO_KHO = 161,//捉人游戏//竞赛
     // 增加类型时需同步修改cd_workout.c中的 midWorkoutPrepare(), endByStep(), getSportMet(), WORKOUT_TYPE_相关数组
 } BleActivityMode;
-
-
-
 
 
 #endif /* DHBleCommandEnums_h */

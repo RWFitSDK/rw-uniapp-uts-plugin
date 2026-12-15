@@ -1,6 +1,7 @@
 import {
   initialize, getSdkVersion, getPluginVersion, startScan, stopScan, connect, reconnect, disconnect, isConnected,
   getPower, getFirmwareVersion, getFunctionList, unbind, iosSetBindedStatus,
+  getDeviceBodyColor, setDeviceBodyColor, getDeviceSize, setDeviceSize, getCustomerModel, setCustomerModel,
   getTimedHeartRate, getTimedBloodOxygen, getTimedHRV, getTimedStress, getTimedBloodSugar,
   getTimedBloodPressure, getTimedBodyTemperature, getTimedPPG,
   setTimedHeartRate, setTimedBloodOxygen, setTimedHRV, setTimedStress, setTimedBloodSugar,
@@ -19,6 +20,7 @@ import {
   controlSensorRaw, getSensorRawHistory, ringOta,
   onScanResult, onScanFinish, onConnectState, onFunctionMenu,
   onRealtimeData, onRealtimeMeasureComplete, onWorkoutRealtimeData,
+  onBatteryChanged, onCountControl, onRecordStatus,
   onSyncProgress, onSyncResult, onSyncFinish, onSyncError,
   onOtaProgress, onOtaFinish, onTouchEvent, onCallControl, onHealthAlert,
   onHeartRateCalibration, onSensorRawData, onSensorRawStopped
@@ -39,10 +41,14 @@ export const api = {
   setBrightScreenSleepTime, getRingLedLevel, setRingLedLevel, getVideoHid, setVideoHid,
   getRingWearDir, setRingWearHand, getVibrationCount, setVibrationCount,
   getAlarmVibrationDuration, setAlarmVibrationDuration, controlSensorRaw, getSensorRawHistory,
+  getDeviceBodyColor, setDeviceBodyColor, getDeviceSize, setDeviceSize, getCustomerModel, setCustomerModel,
   ringOta, getPower, getFirmwareVersion, getFunctionList
 }
 
-const savedDevice = uni.getStorageSync('rwfit-saved-device') || null
+const storedDevice = uni.getStorageSync('rwfit-saved-device') || null
+// An older iOS scan could persist an invalid UUID before connect rejected it.
+// Keep the search entry available until a successful bind replaces that record.
+const savedDevice = storedDevice && /^Optional\(.*\)$/.test(storedDevice.uuid) ? null : storedDevice
 const savedHealth = uni.getStorageSync('rwfit-health-data') || {}
 const state = {
   initialized: false,
@@ -72,8 +78,15 @@ const state = {
 }
 
 const listeners = []
+let deviceReadyTimeout = 15000
+// #ifdef APP-HARMONY
+// Allow for direct connection, one MAC scan, the new link and its function menu.
+deviceReadyTimeout = 60000
+// #endif
 let eventsBound = false
+let batteryPushVersion = 0
 let initPromise = null
+let unbinding = false
 let syncResolve = null
 let syncReject = null
 // Per-type record buffers for the health types received during the current
@@ -155,12 +168,17 @@ function bindEvents() {
     log(`rwfit:connectState ${event.state}${event.reason ? ` (${event.reason})` : ''}`)
   })
   onFunctionMenu(menu => {
+    // A late menu must not recreate a removed binding or restart iOS auto-reconnect.
+    if (unbinding || !state.boundDevice) return
     console.log(`[RWFIT][iOS][callback][business] functionMenu uuid=${menu.uuid || ''}`)
     state.connected = true
     state.ready = true
     state.connectionState = 'connected'
     state.functionMenu = menu.raw
     state.boundDevice = { ...(state.boundDevice || {}), name: menu.name, mac: menu.mac, uuid: menu.uuid, supportMenu: menu.raw }
+    // #ifdef APP-HARMONY
+    if (menu.uuid) state.boundDevice.deviceId = menu.uuid
+    // #endif
     uni.setStorageSync('rwfit-saved-device', state.boundDevice)
     // Persisted locally: on iOS this is the point where the native SDK should
     // resume auto-reconnecting after the app is relaunched.
@@ -169,16 +187,30 @@ function bindEvents() {
       .catch(error => log(`rwfit:iosSetBindedStatus ${error && error.errMsg}`))
     log('rwfit:functionMenu ready')
   })
+  onBatteryChanged(({ power, charging }) => {
+    if (!state.connected || !state.boundDevice) return
+    batteryPushVersion++
+    if (state.boundDevice.power === power && state.boundDevice.charging === charging) return
+    state.boundDevice = { ...state.boundDevice, power, charging }
+    uni.setStorageSync('rwfit-saved-device', state.boundDevice)
+    notify()
+  })
+  onCountControl(armed => log(`rwfit:countControl armed=${armed}`))
+  onRecordStatus(event => log(`rwfit:recordStatus recording=${event.recording}`))
   onRealtimeData(data => {
     const byType = { 1: 'hr', 3: 'bo', 4: 'bp', 8: 'pressure', 9: 'bloodSugar', 10: 'muslimCount', 13: 'hrv' }
     const type = byType[data.dataType] || state.measuringType
     if (type) state.realtime[type] = { ...data, receivedAt: Date.now() }
     notify()
   })
-  onRealtimeMeasureComplete(() => { state.measuringType = ''; log('rwfit:realtimeMeasureComplete') })
+  onRealtimeMeasureComplete(({ isSuccess, errorCode }) => {
+    state.measuringType = ''
+    log(`rwfit:realtimeMeasureComplete isSuccess=${isSuccess} errorCode=${errorCode}`)
+  })
   onWorkoutRealtimeData(data => { state.workoutRealtime = data; notify() })
   onSyncProgress(progress => { state.healthSyncProgress = Number(progress); notify() })
   onSyncResult(result => {
+    if (!state.healthSyncing || !state.boundDevice) return
     // Android/HarmonyOS deliver each health type exactly once per sync, so
     // overwriting state.health[type] is safe there. iOS's startDataSyncing
     // instead streams mixed-type batches through one callback and this
@@ -199,6 +231,7 @@ function bindEvents() {
     notify()
   })
   onSyncFinish(() => {
+    if (!state.healthSyncing || !state.boundDevice) return
     state.healthSyncing = false
     state.healthSyncProgress = 100
     state.lastHealthSyncAt = Date.now()
@@ -274,10 +307,16 @@ export async function stop() {
 
 export async function connectDevice(device) {
   await stop().catch(() => undefined)
+  const previous = state.boundDevice
   state.boundDevice = device
-  uni.setStorageSync('rwfit-saved-device', device)
+  // onFunctionMenu persists the confirmed device, including the scan metadata.
   notify()
-  return invoke(connect, { device })
+  try {
+    return await invoke(connect, { device })
+  } catch (error) {
+    if (state.boundDevice === device) { state.boundDevice = previous; notify() }
+    throw error
+  }
 }
 
 async function requestReconnect() {
@@ -285,13 +324,20 @@ async function requestReconnect() {
   return invoke(reconnect, state.boundDevice ? { device: state.boundDevice } : {})
 }
 
-function waitForDeviceReady(timeoutMs = 15000, reconnectIfNeeded = false) {
+function waitForDeviceReady(timeoutMs = deviceReadyTimeout, reconnectIfNeeded = false) {
   if (state.ready) return
   return new Promise((resolve, reject) => {
     let timer = null
+    // #ifdef APP-HARMONY
+    let started = state.connected || state.connectionState === 'connecting'
+    // #endif
     const listener = next => {
       if (next.ready) { cleanup(); resolve() }
       else if (next.connectionState === 'failed') { cleanup(); reject(new Error('RWFIT device connection failed')) }
+      // #ifdef APP-HARMONY
+      else if (next.connectionState === 'connecting' || next.connected) started = true
+      else if (started && next.connectionState === 'disconnected') { cleanup(); reject(new Error('RWFIT device disconnected')) }
+      // #endif
     }
     const cleanup = () => {
       if (timer) clearTimeout(timer)
@@ -306,16 +352,20 @@ function waitForDeviceReady(timeoutMs = 15000, reconnectIfNeeded = false) {
 
 export async function reconnectDevice() {
   if (!state.boundDevice) throw new Error('No RWFIT device is bound')
+  // #ifdef APP-HARMONY
+  // Subscribe before requesting the connection, since scan errors can be synchronous.
+  return waitForDeviceReady(deviceReadyTimeout, true)
+  // #endif
   await requestReconnect()
   // iOS native SDK owns its auto-reconnect lifecycle. Submitting reconnect is
   // sufficient here; the UI continues to follow native state events.
   if (isIosApp()) return
-  // Android, HarmonyOS and WeChat only complete the Demo reconnect flow after
+  // Android and WeChat only complete the Demo reconnect flow after
   // the function-menu callback marks the device ready.
   return waitForDeviceReady()
 }
 
-export async function ensureDeviceReady(timeoutMs = 15000) {
+export async function ensureDeviceReady(timeoutMs = deviceReadyTimeout) {
   if (!state.boundDevice) throw new Error('No RWFIT device is bound')
   if (state.ready) return
   return waitForDeviceReady(timeoutMs, true)
@@ -324,16 +374,26 @@ export async function ensureDeviceReady(timeoutMs = 15000) {
 export async function disconnectDevice() { return invoke(disconnect) }
 
 export async function unbindDevice() {
-  // Clear the iOS auto-reconnect flag first so a native reconnect cannot race
-  // with disconnect()/unbind() below; harmless no-op on other platforms.
-  await setIosBindedStatus(false)
-  try { await invoke(unbind) }
-  catch (error) {
-    if (Number(error && error.errCode) !== 9201007) throw error
-    await invoke(disconnect).catch(() => undefined)
-  }
-  state.boundDevice = null; state.functionMenu = null; state.health = {}; state.connected = false; state.ready = false
-  uni.removeStorageSync('rwfit-saved-device'); uni.removeStorageSync('rwfit-health-data'); notify()
+  if (unbinding) return
+  unbinding = true
+  try {
+    // Each adapter closes the link. iOS also disables its native auto-reconnect.
+    await invoke(unbind)
+    state.boundDevice = null; state.functionMenu = null; state.devices = []
+    state.connectionState = 'disconnected'; state.connected = false; state.ready = false
+    state.health = {}; state.lastHealthSyncAt = 0; state.healthSyncProgress = 0
+    state.healthSyncing = false; pendingHealthBatches = {}
+    if (syncReject) syncReject(new Error('Device unbound'))
+    syncResolve = null; syncReject = null
+    state.realtime = {}; state.measuringType = ''; state.rawPackets = []
+    state.workoutReports = []
+    state.workoutState = { sportType: 0, controlType: -1 }
+    state.workoutRealtime = { duration: 0, steps: 0, distance: 0, calorie: 0, heartRate: 0 }
+    uni.removeStorageSync('rwfit-saved-device')
+    uni.removeStorageSync('rwfit-health-data')
+    uni.removeStorageSync('rwfit-workout-reports')
+    notify()
+  } finally { unbinding = false }
 }
 
 export function syncHealth() {
@@ -366,7 +426,9 @@ export async function runWorkout(sportType, controlType) {
 }
 
 export async function loadWorkoutReports() {
+  const device = state.boundDevice
   const reports = await invoke(getWorkoutReports)
+  if (!isCurrentDevice(device)) return []
   state.workoutReports = reports
   uni.setStorageSync('rwfit-workout-reports', reports)
   notify(); return reports
@@ -374,10 +436,44 @@ export async function loadWorkoutReports() {
 
 export function enableWorkoutRealtime(enabled) { return invoke(setWorkoutRealtimeEnabled, { enabled }) }
 
+function isCurrentDevice(device) {
+  const current = state.boundDevice
+  return state.ready && device && current &&
+    (current.uuid || current.deviceId || current.mac) === (device.uuid || device.deviceId || device.mac)
+}
+
 export async function refreshDeviceInfo() {
-  const [power, firmware, functions] = await Promise.all([invoke(getPower), invoke(getFirmwareVersion), invoke(getFunctionList)])
+  const device = state.boundDevice
+  const version = batteryPushVersion
+  const readPower = options => getPower({
+    ...options,
+    success: (power, charging) => options.success({ power, charging })
+  })
+  const [battery, firmware, functions] = await Promise.all([invoke(readPower), invoke(getFirmwareVersion), invoke(getFunctionList)])
+  if (!isCurrentDevice(device)) return state.boundDevice
+  // A push can arrive while the firmware or function list is still loading.
+  const powerUpdate = version === batteryPushVersion ? battery : {}
   state.functionMenu = functions.supportMenu
-  state.boundDevice = { ...(state.boundDevice || {}), power, firmware, supportMenu: functions.supportMenu }
+  state.boundDevice = { ...state.boundDevice, ...powerUpdate, firmware, supportMenu: functions.supportMenu }
   uni.setStorageSync('rwfit-saved-device', state.boundDevice)
   notify(); return state.boundDevice
+}
+
+const deviceSettings = {
+  customerModel: { get: getCustomerModel, set: setCustomerModel, param: 'model' },
+  deviceBodyColor: { get: getDeviceBodyColor, set: setDeviceBodyColor, param: 'color' },
+  deviceSize: { get: getDeviceSize, set: setDeviceSize, param: 'size' }
+}
+
+export async function updateDeviceSetting(key, value) {
+  const setting = deviceSettings[key]
+  const device = state.boundDevice
+  if (!device || !state.ready) return
+  if (value !== undefined) await invoke(setting.set, { [setting.param]: value })
+  const actual = await invoke(setting.get)
+  if (!isCurrentDevice(device)) return
+  const current = state.boundDevice
+  state.boundDevice = { ...current, firmware: { ...current.firmware, [key]: actual } }
+  uni.setStorageSync('rwfit-saved-device', state.boundDevice)
+  notify()
 }

@@ -38,6 +38,13 @@ export type BooleanResultOptions = {
   complete?: (result: any | null) => void
 }
 
+/** Connected-device query. The first argument remains the battery percentage. */
+export type GetPowerOptions = {
+  success?: (power: number, charging: boolean) => void
+  fail?: (error: RwfitFail) => void
+  complete?: (result: any | null) => void
+}
+
 export type NumberResultOptions = {
   success?: (result: number) => void
   fail?: (error: RwfitFail) => void
@@ -63,6 +70,13 @@ export type BleDevice = {
   uuid?: string
   deviceId?: string
   systemConnected?: boolean
+  /** Advertised model identifier, when available. */
+  deviceClazz?: string
+  /** -1 unavailable, 0 not charging, 1 charging, 2 fully charged. */
+  batteryStatus?: number
+  deviceForm?: number
+  deviceBodyColor?: number
+  deviceSize?: number
 }
 
 export type ConnectState = 'connecting' | 'connected' | 'disconnected' | 'failed'
@@ -89,6 +103,12 @@ export type FirmwareInfo = {
   deviceNo: string
   /** UI/resource version reported by the device. */
   uiVersion: string
+  /** Business identifier. OTA matching still uses deviceClazz. */
+  customerModel: string
+  /** Appearance codes use -1 for unavailable. Color and size use 0 for unset. */
+  deviceForm: number
+  deviceBodyColor: number
+  deviceSize: number
 }
 
 export type UserInfo = {
@@ -115,6 +135,12 @@ export type RealtimeData = {
   dataValue: number
   diastolic?: number
   time: number
+}
+
+/** Single measurement outcome. SDK error 9 means the measurement ended because the device was not worn. */
+export type RealtimeMeasureResult = {
+  isSuccess: boolean
+  errorCode: number
 }
 
 export type WorkoutState = {
@@ -220,6 +246,16 @@ export type LedLevel = { isOpen: boolean, lcdLevel: number }
 export type VibrationConfig = { count: number, level: number }
 export type SyncResult = { type: string, data: Array<UTSJSONObject> }
 export type OtaResult = { success: boolean, code?: number | null }
+export type BatteryInfo = { power: number, charging: boolean }
+export type RecordStatus = {
+  status: number
+  recording: boolean
+  startTime: number  // Unix seconds
+  duration: number   // seconds
+  totalCapacity: number
+  remainingCapacity: number
+}
+
 export type TouchEvent = { action: string, keyType: number, touchType: number }
 export type CallControlEvent = { action: string, rawValue: number }
 
@@ -227,6 +263,27 @@ export type FunctionListResult = {
   code: number
   msg: string
   supportMenu: UTSJSONObject
+}
+
+export type SetCustomerModelOptions = {
+  model: string
+  success?: () => void
+  fail?: (error: RwfitFail) => void
+  complete?: (result: any | null) => void
+}
+
+export type SetDeviceBodyColorOptions = {
+  color: number
+  success?: () => void
+  fail?: (error: RwfitFail) => void
+  complete?: (result: any | null) => void
+}
+
+export type SetDeviceSizeOptions = {
+  size: number
+  success?: () => void
+  fail?: (error: RwfitFail) => void
+  complete?: (result: any | null) => void
 }
 
 export type FirmwareResultOptions = {
@@ -351,7 +408,13 @@ export type Disconnect = (options: VoidOptions) => void
 export type IosSetBindedStatus = (options: SetBindedOptions) => void
 export type Reconnect = (options: ReconnectOptions) => void
 export type IsConnected = (options: BooleanResultOptions) => void
-export type GetPower = (options: NumberResultOptions) => void
+export type GetPower = (options: GetPowerOptions) => void
+export type GetCustomerModel = (options: StringResultOptions) => void
+export type SetCustomerModel = (options: SetCustomerModelOptions) => void
+export type GetDeviceBodyColor = (options: NumberResultOptions) => void
+export type SetDeviceBodyColor = (options: SetDeviceBodyColorOptions) => void
+export type GetDeviceSize = (options: NumberResultOptions) => void
+export type SetDeviceSize = (options: SetDeviceSizeOptions) => void
 export type GetFirmwareVersion = (options: FirmwareResultOptions) => void
 export type SetUserInfo = (options: SetUserInfoOptions) => void
 export type SetTimeFormat = (options: SetTimeFormatOptions) => void
@@ -441,7 +504,7 @@ export type SetNotificationSwitch = (options: SetNotificationSwitchOptions) => v
 export type GetNotificationSwitch = (options: JsonResultOptions) => void
 export type OnRealtimeData = (callback: (data: RealtimeData) => void) => void
 export type OffRealtimeData = () => void
-export type OnRealtimeMeasureComplete = (callback: () => void) => void
+export type OnRealtimeMeasureComplete = (callback: (result: RealtimeMeasureResult) => void) => void
 export type OffRealtimeMeasureComplete = () => void
 export type OnWorkoutRealtimeData = (callback: (data: WorkoutRealtimeData) => void) => void
 export type OffWorkoutRealtimeData = () => void
@@ -457,6 +520,12 @@ export type OnOtaProgress = (callback: (progress: number) => void) => void
 export type OffOtaProgress = () => void
 export type OnOtaFinish = (callback: (result: OtaResult) => void) => void
 export type OffOtaFinish = () => void
+export type OnBatteryChanged = (callback: (event: BatteryInfo) => void) => void
+export type OffBatteryChanged = () => void
+export type OnCountControl = (callback: (armed: boolean) => void) => void
+export type OffCountControl = () => void
+export type OnRecordStatus = (callback: (event: RecordStatus) => void) => void
+export type OffRecordStatus = () => void
 export type OnTouchEvent = (callback: (event: TouchEvent) => void) => void
 export type OffTouchEvent = () => void
 export type OnCallControl = (callback: (event: CallControlEvent) => void) => void

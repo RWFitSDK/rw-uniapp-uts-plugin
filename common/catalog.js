@@ -38,7 +38,7 @@ export const SETTINGS = [
   { id: 'count', zh: '计数提醒', en: 'Count reminder', zhSub: '设置计数提醒间隔', enSub: 'Set count reminder interval', support: ['isSupportCountReminder'] },
   { id: 'muslim', zh: '赞念开关', en: 'Prayer counter', zhSub: '开启或关闭赞念计数', enSub: 'Enable or disable prayer counting', support: ['isRememberSwitch'] },
   { id: 'sensor', zh: '原始传感器', en: 'Raw sensors', zhSub: '实时或历史 PPG/ACC 数据', enSub: 'Live or historical PPG/ACC data', support: ['isSupportSensorRawPPG', 'isSupportSensorRawACC', 'isSupportSensorRawPPGRed', 'isSupportSensorRawIR'] },
-  { id: 'power', zh: '关机与恢复出厂', en: 'Power controls', zhSub: '执行设备电源操作', enSub: 'Power off or factory reset', support: ['isPowerOff', 'isFactoryReset'] }
+  { id: 'power', zh: '电源与重置', en: 'Power controls', zhSub: '查看设备支持的操作', enSub: 'View available actions', support: ['isPowerOff', 'isFactoryReset'] }
 ]
 
 function supported(item, menu) {

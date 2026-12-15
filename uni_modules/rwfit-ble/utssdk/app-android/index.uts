@@ -1,3 +1,4 @@
+import { advertisedBatteryStatus, validCustomerModel, validDeviceCode } from '../device-info.uts'
 import { UTSAndroid } from 'io.dcloud.uts'
 import Build from 'android.os.Build'
 import Context from 'android.content.Context'
@@ -9,11 +10,16 @@ import ScanDeviceCallback from 'com.example.blesdk.callback.ScanDeviceCallback'
 import RingConnectBleCallback from 'com.example.blesdk.blering.RingConnectBleCallback'
 import RingBleError from 'com.example.blesdk.blering.RingBleError'
 import SupportMenuBean from 'com.example.blesdk.bean.function.SupportMenuBean'
+import RecordStatusBean from 'com.example.blesdk.bean.function.RecordStatusBean'
 import PowerBean from 'com.example.blesdk.bean.function.PowerBean'
 import FirmVersionBean from 'com.example.blesdk.bean.function.FirmVersionBean'
 import PersonBean from 'com.example.blesdk.bean.function.PersonBean'
 import BtNameBean from 'com.example.blesdk.bean.function.BtNameBean'
 import PowerCallback from 'com.example.blesdk.callback.data.PowerCallback'
+import CustomerModelCallback from 'com.example.blesdk.callback.data.CustomerModelCallback'
+import DeviceBodyColorCallback from 'com.example.blesdk.callback.data.DeviceBodyColorCallback'
+import DeviceSizeCallback from 'com.example.blesdk.callback.data.DeviceSizeCallback'
+import CustomStatusCallback from 'com.example.blesdk.callback.status.CustomStatusCallback'
 import FirmwareCallback from 'com.example.blesdk.callback.data.FirmwareCallback'
 import SupportCallback from 'com.example.blesdk.callback.data.SupportCallback'
 import CommonStatusCallback from 'com.example.blesdk.callback.status.CommonStatusCallback'
@@ -24,12 +30,6 @@ import BrightScreenTimeBean from 'com.example.blesdk.bean.function.BrightScreenT
 import BrightScreenLedBean from 'com.example.blesdk.bean.function.BrightScreenLedBean'
 import VideoHidBean from 'com.example.blesdk.bean.function.VideoHidBean'
 import MsgPushBean from 'com.example.blesdk.bean.function.MsgPushBean'
-import HealthDataSyncBean from 'com.example.blesdk.bean.sync.HealthDataSyncBean'
-import HrPartData from 'com.example.blesdk.bean.sync.HrPartData'
-import BoPartData from 'com.example.blesdk.bean.sync.BoPartData'
-import BpPartData from 'com.example.blesdk.bean.sync.BpPartData'
-import PressurePartData from 'com.example.blesdk.bean.sync.PressurePartData'
-import TempPartData from 'com.example.blesdk.bean.sync.TempPartData'
 import StepSyncBean from 'com.example.blesdk.bean.sync.StepSyncBean'
 import StepItemBean from 'com.example.blesdk.bean.sync.StepItemBean'
 import SleepSyncBean from 'com.example.blesdk.bean.sync.SleepSyncBean'
@@ -51,16 +51,13 @@ import HrvSyncBean from 'com.example.blesdk.bean.sync.HrvSyncBean'
 import HrvItemBean from 'com.example.blesdk.bean.sync.HrvItemBean'
 import MuslimCountSyncBean from 'com.example.blesdk.bean.sync.MuslimCountSyncBean'
 import MuslimCountItemBean from 'com.example.blesdk.bean.sync.MuslimCountItemBean'
-import TimedHeartRateCallback from 'com.example.blesdk.callback.data.TimedHeartRateCallback'
-import TimedBloodOxygenCallback from 'com.example.blesdk.callback.data.TimedBloodOxygenCallback'
-import TimedHrvCallback from 'com.example.blesdk.callback.data.TimedHrvCallback'
-import TimedStressCallback from 'com.example.blesdk.callback.data.TimedStressCallback'
-import TimedBloodSugarCallback from 'com.example.blesdk.callback.data.TimedBloodSugarCallback'
-import TimedBloodPressureCallback from 'com.example.blesdk.callback.data.TimedBloodPressureCallback'
-import TimedBodyTemperatureCallback from 'com.example.blesdk.callback.data.TimedBodyTemperatureCallback'
-import TimedPPGCallback from 'com.example.blesdk.callback.data.TimedPPGCallback'
-import HealthDataBroCallback from 'com.example.blesdk.callback.data.HealthDataBroCallback'
-import HealthDataControlCallback from 'com.example.blesdk.callback.status.HealthDataControlCallback'
+import HealthMonitorType from 'com.example.blesdk.blering.HealthMonitorType'
+import HealthMonitorBean from 'com.example.blesdk.bean.function.HealthMonitorBean'
+import ReminderSettingCallback from 'com.example.blesdk.callback.data.ReminderSettingCallback'
+import HealthDataType from 'com.example.blesdk.blering.HealthDataType'
+import HealthMeasurementCallback from 'com.example.blesdk.callback.data.HealthMeasurementCallback'
+import HealthMeasurementResult from 'com.example.blesdk.callback.data.HealthMeasurementResult'
+import HealthRealtimeValue from 'com.example.blesdk.callback.data.HealthRealtimeValue'
 import SportGetControlCallback from 'com.example.blesdk.callback.data.SportGetControlCallback'
 import SportControlCallback from 'com.example.blesdk.callback.status.SportControlCallback'
 import SportDataPushCallback from 'com.example.blesdk.callback.data.SportDataPushCallback'
@@ -84,7 +81,10 @@ import VibrationCountCallback from 'com.example.blesdk.callback.data.VibrationCo
 import AlarmVibrationDurationCallback from 'com.example.blesdk.callback.data.AlarmVibrationDurationCallback'
 import FactoryTestCallback from 'com.example.blesdk.callback.data.FactoryTestCallback'
 import TakePhotoCallback from 'com.example.blesdk.callback.data.TakePhotoCallback'
-import TouchEventCallback from 'com.example.blesdk.callback.data.TouchEventCallback'
+import OnDevicePushListener from 'com.example.blesdk.blering.OnDevicePushListener'
+import PushData from 'com.example.blesdk.blering.PushData'
+import DevicePushType from 'com.example.blesdk.blering.DevicePushType'
+import TouchEventBean from 'com.example.blesdk.bean.function.TouchEventBean'
 import HrBoActualReminderCallback from 'com.example.blesdk.callback.data.HrBoActualReminderCallback'
 import MusicPushSettingCallback from 'com.example.blesdk.callback.status.MusicPushSettingCallback'
 import MsgPushSettingCallback from 'com.example.blesdk.callback.status.MsgPushSettingCallback'
@@ -92,7 +92,7 @@ import CallRemindCallback from 'com.example.blesdk.callback.data.CallRemindCallb
 import HealthDataSyncCallback from 'com.example.blesdk.callback.HealthDataSyncCallback'
 import OnFileTransferCallback from 'com.example.blesdk.callback.OnFileTransferCallback'
 import BlueToothUtils from 'com.example.blesdk.utils.BlueToothUtils'
-import CmdConstants from 'com.example.blesdk.utils.CmdConstants'
+import Constants from 'com.example.blesdk.utils.Constants'
 import BleActivityMode from 'com.example.blesdk.utils.BleActivityMode'
 import WorkoutControlType from 'com.example.blesdk.utils.WorkoutControlType'
 import NewSportBean from 'com.example.blesdk.bean.sync.NewSportBean'
@@ -105,14 +105,14 @@ import FactoryInBean from 'com.example.blesdk.bean.function.FactoryInBean'
 import BrightVibrationBean from 'com.example.blesdk.bean.function.BrightVibrationBean'
 import SensorRawDataBean from 'com.example.blesdk.bean.function.SensorRawDataBean'
 import SensorHistoryRawBean from 'com.example.blesdk.bean.function.SensorHistoryRawBean'
-import JavaInteger from 'java.lang.Integer'
-import JavaFloat from 'java.lang.Float'
 import ArrayList from 'java.util.ArrayList'
 
 import type {
   BleDevice, ConnectStateEvent, FirmwareInfo, FunctionListResult, FunctionMenu,
   Initialize, GetSdkVersion, GetPluginVersion, StartScan, StopScan, Connect,
-  Disconnect, IosSetBindedStatus, Reconnect, IsConnected, GetPower,
+  Disconnect, IosSetBindedStatus, Reconnect, IsConnected, GetPower, GetPowerOptions,
+  GetCustomerModel, SetCustomerModel, SetCustomerModelOptions,
+  GetDeviceBodyColor, SetDeviceBodyColor, SetDeviceBodyColorOptions, GetDeviceSize, SetDeviceSize, SetDeviceSizeOptions,
   GetFirmwareVersion, SetUserInfo, SetTimeFormat, GetFunctionList,
   SetRingBtName, OnScanResult, OffScanResult, OnScanFinish, OffScanFinish,
   OnConnectState, OffConnectState, OnFunctionMenu, OffFunctionMenu, VoidOptions,
@@ -150,19 +150,22 @@ import type {
   RingOta, Unbind, PushMessage, SetNotificationSwitch, GetNotificationSwitch, OnRealtimeData, OffRealtimeData, OnRealtimeMeasureComplete,
   OffRealtimeMeasureComplete, OnWorkoutRealtimeData, OffWorkoutRealtimeData, OnSyncProgress, OffSyncProgress, OnSyncResult, OffSyncResult, OnSyncFinish,
   OffSyncFinish, OnSyncError, OffSyncError, OnOtaProgress, OffOtaProgress, OnOtaFinish, OffOtaFinish, OnTouchEvent,
-  OffTouchEvent, OnCallControl, OffCallControl, OnHealthAlert, OffHealthAlert, OnHeartRateCalibration, OffHeartRateCalibration, OnSensorRawData,
+  BatteryInfo, RecordStatus, RealtimeMeasureResult, OnBatteryChanged, OffBatteryChanged, OnCountControl, OffCountControl,
+  OnRecordStatus, OffRecordStatus, OffTouchEvent, OnCallControl, OffCallControl, OnHealthAlert, OffHealthAlert, OnHeartRateCalibration, OffHeartRateCalibration, OnSensorRawData,
   OffSensorRawData, OnSensorRawStopped, OffSensorRawStopped
 } from '../interface.uts'
 
-const PLUGIN_VERSION = '0.0.1'
+const PLUGIN_VERSION = '0.0.2'
 let initialized = false
 let ready = false
+let connectionActive = false
+let pendingUnbind: AndroidUnbind | null = null
 let scanResultListener: ((device: BleDevice) => void) | null = null
 let scanFinishListener: (() => void) | null = null
 let connectStateListener: ((event: ConnectStateEvent) => void) | null = null
 let functionMenuListener: ((menu: FunctionMenu) => void) | null = null
 let realtimeDataListener: ((data: RealtimeData) => void) | null = null
-let realtimeCompleteListener: (() => void) | null = null
+let realtimeCompleteListener: ((result: RealtimeMeasureResult) => void) | null = null
 let workoutRealtimeListener: ((data: WorkoutRealtimeData) => void) | null = null
 let syncProgressListener: ((progress: number) => void) | null = null
 let syncResultListener: ((result: SyncResult) => void) | null = null
@@ -170,18 +173,21 @@ let syncFinishListener: (() => void) | null = null
 let syncErrorListener: ((error: UTSJSONObject) => void) | null = null
 let otaProgressListener: ((progress: number) => void) | null = null
 let otaFinishListener: ((result: OtaResult) => void) | null = null
+let batteryChangedListener: ((event: BatteryInfo) => void) | null = null
+let countControlListener: ((armed: boolean) => void) | null = null
+let recordStatusListener: ((event: RecordStatus) => void) | null = null
 let touchEventListener: ((event: TouchEvent) => void) | null = null
 let callControlListener: ((event: CallControlEvent) => void) | null = null
 let healthAlertListener: ((event: HealthAlertEvent) => void) | null = null
 let heartRateCalibrationListener: ((result: HeartRateCalibrationResult) => void) | null = null
 let sensorRawListener: ((packet: SensorRawPacket) => void) | null = null
 let sensorStoppedListener: ((event: SensorRawStoppedEvent) => void) | null = null
-let realtimeCallback: HealthDataBroCallback | null = null
+let activeMeasurement: RealtimeSession | null = null
 let workoutCallback: SportDataPushCallback | null = null
 let sensorRawCallback: SensorRawDataCallback | null = null
 let syncCallback: HealthDataSyncCallback | null = null
 let factoryCallback: FactoryTestCallback | null = null
-let touchCallback: TouchEventCallback | null = null
+let pushListenerBound = false
 let alertCallback: HrBoActualReminderCallback | null = null
 let callCallback: CallRemindCallback | null = null
 let musicCallback: MusicPushSettingCallback | null = null
@@ -190,7 +196,12 @@ function deviceFromNative(device: NativeBleDevice): BleDevice {
   return {
     name: device.getBleName() ?? '',
     mac: device.getBleMac() ?? '',
-    rssi: device.getBleRssi()
+    rssi: device.getBleRssi(),
+    deviceClazz: device.getBleDeviceId() ?? '',
+    batteryStatus: advertisedBatteryStatus(device.getBatteryStatus()),
+    deviceForm: device.getDeviceForm(),
+    deviceBodyColor: device.getDeviceBodyColor(),
+    deviceSize: device.getDeviceSize()
   } as BleDevice
 }
 
@@ -205,6 +216,10 @@ function menuFromNative(bean: SupportMenuBean): UTSJSONObject {
     isBrightScreenSleepTime: bean.isBrightScreenSleepTime(),
     isBrightScreenTime: bean.isBrightScreenTime(),
     isSupportWorkout: bean.isNewSport(),
+    isSupportCountControl: bean.isSupportCountControl(),
+    isSupportCustomerModel: bean.isSupportCustomerModel(),
+    isSupportDeviceBodyColor: bean.isSupportDeviceBodyColor(),
+    isSupportDeviceSize: bean.isSupportDeviceSize(),
     isRememberSwitch: bean.isRememberSwitch(),
     isSupportHrReminder: bean.isSupportHrReminder(),
     isSupportBoReminder: bean.isSupportBoReminder(),
@@ -267,6 +282,7 @@ class CoreCallback implements ScanDeviceCallback, RingConnectBleCallback {
   }
 
   override onRingConnected(device: NativeBleDevice | null): void {
+    connectionActive = true
     ready = false
     if (device == null) return
     connectStateListener?.({
@@ -275,16 +291,20 @@ class CoreCallback implements ScanDeviceCallback, RingConnectBleCallback {
   }
 
   override onRingConnectFailed(device: NativeBleDevice | null, reason: RingBleError): void {
+    const pending = pendingUnbind
+    connectionActive = false
     ready = false
-    if (device == null) return
+    cancelMeasurement('Device not connected')
+    const disconnected = reason == RingBleError.MANUAL_DISCONNECT || reason == RingBleError.DISCONNECTED
     connectStateListener?.({
-      state: 'failed', name: device.getBleName(), mac: device.getBleMac(),
+      state: disconnected ? 'disconnected' : 'failed', name: device?.getBleName(), mac: device?.getBleMac(),
       reason: reason.name
     } as ConnectStateEvent)
+    pending?.onDisconnected()
   }
 
   override onRingDidFunctionMenu(device: NativeBleDevice | null, supportMenuBean: SupportMenuBean): void {
-    if (device == null) return
+    if (device == null || pendingUnbind != null || !connectionActive) return
     ready = true
     functionMenuListener?.({
       name: device.getBleName() ?? '',
@@ -396,6 +416,9 @@ function requestBluetoothPermissions(
 }
 
 function connectNative(device: BleDevice, successCallback?: () => void, failCallback?: (error: RwfitFail) => void, completeCallback?: (result: any | null) => void): void {
+  if (pendingUnbind != null) {
+    invalidOptions(failCallback, completeCallback, 'Unbind in progress'); return
+  }
   if ((device.mac ?? '').trim().length == 0) {
     const error = new RwfitFailImpl(9201004, 'mac is required on Android', null)
     failCallback?.(error); completeCallback?.(error); return
@@ -406,6 +429,7 @@ function connectNative(device: BleDevice, successCallback?: () => void, failCall
   nativeDevice.setBleMac(device.mac)
   nativeDevice.setBleRssi(device.rssi.toInt())
   DHBleSdk.setConnectBleCallback(coreCallback)
+  connectionActive = true
   DHBleSdk.connectDeviceWithModel(nativeDevice)
   succeed(successCallback, completeCallback)
 }
@@ -423,7 +447,7 @@ export const initialize: Initialize = function(options: VoidOptions): void {
       ScanBleService.getService().registerScanBleCallback(coreCallback)
       initialized = true
       ready = false
-      if (realtimeDataListener != null) bindRealtimeCallback()
+      updatePushListener()
       succeed(options.success, options.complete)
     } catch (error) {
       fail(options.fail, options.complete, `${error}`, null)
@@ -452,6 +476,7 @@ function beginScan(options: VoidOptions): void {
 
 export const startScan: StartScan = function(options: VoidOptions): void {
   if (!requireInitialized(options.fail, options.complete)) return
+  if (pendingUnbind != null) { invalidOptions(options.fail, options.complete, 'Unbind in progress'); return }
   if (!requireBluetoothAvailable(options.fail, options.complete)) return
   requestBluetoothPermissions(options.fail, options.complete, (): void => beginScan(options))
 }
@@ -479,9 +504,10 @@ export const reconnect: Reconnect = function(options): void {
 
 export const disconnect: Disconnect = function(options: VoidOptions): void {
   if (!requireInitialized(options.fail, options.complete)) return
+  if (pendingUnbind != null) { invalidOptions(options.fail, options.complete, 'Unbind in progress'); return }
   ready = false
+  cancelMeasurement('Device not connected')
   DHBleSdk.disconnect()
-  connectStateListener?.({ state: 'disconnected' } as ConnectStateEvent)
   succeed(options.success, options.complete)
 }
 
@@ -495,11 +521,8 @@ export const isConnected: IsConnected = function(options: BooleanResultOptions):
   options.success?.(result); options.complete?.(result)
 }
 
-export const getPower: GetPower = function(options: NumberResultOptions): void {
+export const getPower: GetPower = function(options: GetPowerOptions): void {
   if (!requireReady(options.fail, options.complete)) return
-  if (!initialized) {
-    const error = new RwfitFailImpl(9201001, null, null); options.fail?.(error); options.complete?.(error); return
-  }
   const callback = new (class implements PowerCallback {
     override onSuccess(): void {}
     override onFail(code: Int): void {
@@ -508,10 +531,64 @@ export const getPower: GetPower = function(options: NumberResultOptions): void {
     }
     override onResult(data: PowerBean): void {
       const result = data.getPower()
-      options.success?.(result); options.complete?.(result); DHBleSdk.dispose(this)
+      options.success?.(result, data.getPowerStatus() == 1); options.complete?.(result); DHBleSdk.dispose(this)
     }
   })
   DHBleSdk.subscribeData(callback); DHBleSdk.getPowerJL()
+}
+
+function deviceSettingCallback(method: string, successCallback: (() => void) | null,
+  failCallback: ((error: RwfitFail) => void) | null,
+  completeCallback: ((result: any | null) => void) | null): CustomStatusCallback {
+  return new (class implements CustomStatusCallback {
+    override onSuccess(): void { succeed(successCallback, completeCallback) }
+    override onFail(code: Int): void { fail(failCallback, completeCallback, method + ' failed', code) }
+  })
+}
+
+export const getCustomerModel: GetCustomerModel = function(options: StringResultOptions): void {
+  if (!requireReady(options.fail, options.complete)) return
+  DHBleSdk.getCustomerModel(new (class implements CustomerModelCallback {
+    override onSuccess(): void {}
+    override onFail(code: Int): void { fail(options.fail, options.complete, 'getCustomerModel failed', code) }
+    override onResult(value: string): void { options.success?.(value); options.complete?.(value) }
+  }))
+}
+
+export const setCustomerModel: SetCustomerModel = function(options: SetCustomerModelOptions): void {
+  if (!requireReady(options.fail, options.complete)) return
+  if (!validCustomerModel(options.model)) { invalidOptions(options.fail, options.complete, 'model must be 1-8 ASCII letters or digits'); return }
+  DHBleSdk.setCustomerModel(options.model, deviceSettingCallback('setCustomerModel', options.success, options.fail, options.complete))
+}
+
+export const getDeviceBodyColor: GetDeviceBodyColor = function(options: NumberResultOptions): void {
+  if (!requireReady(options.fail, options.complete)) return
+  DHBleSdk.getDeviceBodyColor(new (class implements DeviceBodyColorCallback {
+    override onSuccess(): void {}
+    override onFail(code: Int): void { fail(options.fail, options.complete, 'getDeviceBodyColor failed', code) }
+    override onResult(value: Int): void { options.success?.(value); options.complete?.(value) }
+  }))
+}
+
+export const setDeviceBodyColor: SetDeviceBodyColor = function(options: SetDeviceBodyColorOptions): void {
+  if (!requireReady(options.fail, options.complete)) return
+  if (!validDeviceCode(options.color, 5)) { invalidOptions(options.fail, options.complete, 'color must be an integer from 0 to 5'); return }
+  DHBleSdk.setDeviceBodyColor(options.color.toInt(), deviceSettingCallback('setDeviceBodyColor', options.success, options.fail, options.complete))
+}
+
+export const getDeviceSize: GetDeviceSize = function(options: NumberResultOptions): void {
+  if (!requireReady(options.fail, options.complete)) return
+  DHBleSdk.getDeviceSize(new (class implements DeviceSizeCallback {
+    override onSuccess(): void {}
+    override onFail(code: Int): void { fail(options.fail, options.complete, 'getDeviceSize failed', code) }
+    override onResult(value: Int): void { options.success?.(value); options.complete?.(value) }
+  }))
+}
+
+export const setDeviceSize: SetDeviceSize = function(options: SetDeviceSizeOptions): void {
+  if (!requireReady(options.fail, options.complete)) return
+  if (!validDeviceCode(options.size, 255)) { invalidOptions(options.fail, options.complete, 'size must be an integer from 0 to 255'); return }
+  DHBleSdk.setDeviceSize(options.size.toInt(), deviceSettingCallback('setDeviceSize', options.success, options.fail, options.complete))
 }
 
 export const getFirmwareVersion: GetFirmwareVersion = function(options: FirmwareResultOptions): void {
@@ -526,7 +603,11 @@ export const getFirmwareVersion: GetFirmwareVersion = function(options: Firmware
       const result = {
         deviceClazz: data.getDeviceClazz() ?? '',
         deviceNo: data.getDeviceNo() ?? '',
-        uiVersion: data.getUiVersion() ?? ''
+        uiVersion: data.getUiVersion() ?? '',
+        customerModel: data.getCustomerModel() ?? '',
+        deviceForm: data.getDeviceForm(),
+        deviceBodyColor: data.getDeviceBodyColor(),
+        deviceSize: data.getDeviceSize()
       } as FirmwareInfo
       options.success?.(result); options.complete?.(result); DHBleSdk.dispose(this)
     }
@@ -591,226 +672,218 @@ export const offConnectState: OffConnectState = function(): void { connectStateL
 export const onFunctionMenu: OnFunctionMenu = function(callback: (menu: FunctionMenu) => void): void { functionMenuListener = callback }
 export const offFunctionMenu: OffFunctionMenu = function(): void { functionMenuListener = null }
 
-function timedBean(config: TimedConfig): DrinkReminderBean {
-  const bean = new DrinkReminderBean()
-  bean.setOpen(config.isOpen); bean.setRemindDuration(config.duration.toInt())
-  bean.setStartHour(config.startHour.toInt()); bean.setStartMin(config.startMin.toInt())
-  bean.setEndHour(config.endHour.toInt()); bean.setEndMin(config.endMin.toInt())
-  return bean
+function healthCommandFailed(
+  failCallback: ((error: RwfitFail) => void) | null,
+  completeCallback: ((result: any | null) => void) | null,
+  code: Int, fallback: string
+): void {
+  const error = code == Constants.ERROR_NOT_SUPPORT
+    ? new RwfitFailImpl(9201007, null, code)
+    : code == Constants.ERROR_TIME_OUT || code == Constants.ERROR_DATA_TIME_OUT
+    ? new RwfitFailImpl(9201006, 'Measurement timeout', code)
+    : code == Constants.ERROR_DEVICE_UN_CONNECT
+    ? new RwfitFailImpl(9201005, 'Device not connected', code)
+    : new RwfitFailImpl(9201099, fallback, code)
+  failCallback?.(error)
+  completeCallback?.(error)
 }
 
-function timedResult(bean: DrinkReminderBean): TimedConfig {
-  return {
-    isOpen: bean.isOpen(), duration: bean.getRemindDuration(),
-    startHour: bean.getStartHour(), startMin: bean.getStartMin(),
-    endHour: bean.getEndHour(), endMin: bean.getEndMin()
-  } as TimedConfig
+// SDK 3.2.2.2 uses a fixed all-day window and owns the per-command callback.
+function getTimed(type: HealthMonitorType, options: TimedConfigResultOptions): void {
+  if (!requireReady(options.fail, options.complete)) return
+  DHBleSdk.getHealthMonitor(type, new (class implements ReminderSettingCallback {
+    override onResult(data: DrinkReminderBean): void {
+      const result = {
+        isOpen: data.isOpen(), duration: data.getRemindDuration(),
+        startHour: 0, startMin: 0, endHour: 23, endMin: 59
+      } as TimedConfig
+      options.success?.(result)
+      options.complete?.(result)
+    }
+    override onFail(code: Int): void { healthCommandFailed(options.fail, options.complete, code, 'getHealthMonitor failed') }
+    override onSuccess(): void {}
+  }))
+}
+
+function setTimed(type: HealthMonitorType, options: SetTimedConfigOptions): void {
+  if (!requireReady(options.fail, options.complete)) return
+  const bean = new HealthMonitorBean()
+  bean.setOpen(options.config.isOpen)
+  bean.setRemindDuration(options.config.duration.toInt())
+  bean.setStartHour(0)
+  bean.setStartMin(0)
+  bean.setEndHour(23)
+  bean.setEndMin(59)
+  DHBleSdk.setHealthMonitor(type, bean, new (class implements ReminderSettingCallback {
+    override onResult(_data: DrinkReminderBean): void {}
+    override onFail(code: Int): void { healthCommandFailed(options.fail, options.complete, code, 'setHealthMonitor failed') }
+    override onSuccess(): void { succeed(options.success, options.complete) }
+  }))
 }
 
 export const getTimedHeartRate: GetTimedHeartRate = function(options: TimedConfigResultOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  const cb = new (class implements TimedHeartRateCallback {
-    override onResult(data: DrinkReminderBean): void { const result = timedResult(data); options.success?.(result); options.complete?.(result); DHBleSdk.dispose(this) }
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'getTimedHeartRate failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void {}
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.getTimedHeartRateJL()
+  getTimed(HealthMonitorType.HEART_RATE, options)
 }
 export const getTimedBloodOxygen: GetTimedBloodOxygen = function(options: TimedConfigResultOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  const cb = new (class implements TimedBloodOxygenCallback {
-    override onResult(data: DrinkReminderBean): void { const result = timedResult(data); options.success?.(result); options.complete?.(result); DHBleSdk.dispose(this) }
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'getTimedBloodOxygen failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void {}
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.getTimedBloodOxygenJL()
+  getTimed(HealthMonitorType.BLOOD_OXYGEN, options)
 }
 export const getTimedHRV: GetTimedHRV = function(options: TimedConfigResultOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  const cb = new (class implements TimedHrvCallback {
-    override onResult(data: DrinkReminderBean): void { const result = timedResult(data); options.success?.(result); options.complete?.(result); DHBleSdk.dispose(this) }
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'getTimedHRV failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void {}
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.getTimedHRVJL()
+  getTimed(HealthMonitorType.HRV, options)
 }
 export const getTimedStress: GetTimedStress = function(options: TimedConfigResultOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  const cb = new (class implements TimedStressCallback {
-    override onResult(data: DrinkReminderBean): void { const result = timedResult(data); options.success?.(result); options.complete?.(result); DHBleSdk.dispose(this) }
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'getTimedStress failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void {}
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.getTimedStressJL()
+  getTimed(HealthMonitorType.STRESS, options)
 }
 export const getTimedBloodSugar: GetTimedBloodSugar = function(options: TimedConfigResultOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  const cb = new (class implements TimedBloodSugarCallback {
-    override onResult(data: DrinkReminderBean): void { const result = timedResult(data); options.success?.(result); options.complete?.(result); DHBleSdk.dispose(this) }
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'getTimedBloodSugar failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void {}
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.getTimedBloodSugarJL()
+  getTimed(HealthMonitorType.BLOOD_SUGAR, options)
 }
 export const getTimedBloodPressure: GetTimedBloodPressure = function(options: TimedConfigResultOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  const cb = new (class implements TimedBloodPressureCallback {
-    override onResult(data: DrinkReminderBean): void { const result = timedResult(data); options.success?.(result); options.complete?.(result); DHBleSdk.dispose(this) }
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'getTimedBloodPressure failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void {}
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.getTimedBloodPressureJL()
+  getTimed(HealthMonitorType.BLOOD_PRESSURE, options)
 }
 export const getTimedBodyTemperature: GetTimedBodyTemperature = function(options: TimedConfigResultOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  const cb = new (class implements TimedBodyTemperatureCallback {
-    override onResult(data: DrinkReminderBean): void { const result = timedResult(data); options.success?.(result); options.complete?.(result); DHBleSdk.dispose(this) }
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'getTimedBodyTemperature failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void {}
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.getTimedBodyTemperature()
+  getTimed(HealthMonitorType.BODY_TEMPERATURE, options)
 }
 export const getTimedPPG: GetTimedPPG = function(options: TimedConfigResultOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  const cb = new (class implements TimedPPGCallback {
-    override onResult(data: DrinkReminderBean): void { const result = timedResult(data); options.success?.(result); options.complete?.(result); DHBleSdk.dispose(this) }
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'getTimedPPG failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void {}
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.getTimedPPGJL()
+  getTimed(HealthMonitorType.PPG, options)
 }
 
 export const setTimedHeartRate: SetTimedHeartRate = function(options: SetTimedConfigOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  const cb = new (class implements TimedHeartRateCallback {
-    override onResult(_data: DrinkReminderBean): void {}
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'setTimedHeartRate failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void { succeed(options.success, options.complete); DHBleSdk.dispose(this) }
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.setTimedHeartRateJL(timedBean(options.config))
+  setTimed(HealthMonitorType.HEART_RATE, options)
 }
 export const setTimedBloodOxygen: SetTimedBloodOxygen = function(options: SetTimedConfigOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  const cb = new (class implements TimedBloodOxygenCallback {
-    override onResult(_data: DrinkReminderBean): void {}
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'setTimedBloodOxygen failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void { succeed(options.success, options.complete); DHBleSdk.dispose(this) }
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.setTimedBloodOxygenJL(timedBean(options.config))
+  setTimed(HealthMonitorType.BLOOD_OXYGEN, options)
 }
 export const setTimedHRV: SetTimedHRV = function(options: SetTimedConfigOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  const cb = new (class implements TimedHrvCallback {
-    override onResult(_data: DrinkReminderBean): void {}
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'setTimedHRV failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void { succeed(options.success, options.complete); DHBleSdk.dispose(this) }
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.setTimedHRVJL(timedBean(options.config))
+  setTimed(HealthMonitorType.HRV, options)
 }
 export const setTimedStress: SetTimedStress = function(options: SetTimedConfigOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  const cb = new (class implements TimedStressCallback {
-    override onResult(_data: DrinkReminderBean): void {}
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'setTimedStress failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void { succeed(options.success, options.complete); DHBleSdk.dispose(this) }
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.setTimedStressJL(timedBean(options.config))
+  setTimed(HealthMonitorType.STRESS, options)
 }
 export const setTimedBloodSugar: SetTimedBloodSugar = function(options: SetTimedConfigOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  const cb = new (class implements TimedBloodSugarCallback {
-    override onResult(_data: DrinkReminderBean): void {}
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'setTimedBloodSugar failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void { succeed(options.success, options.complete); DHBleSdk.dispose(this) }
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.setTimedBloodSugarJL(timedBean(options.config))
+  setTimed(HealthMonitorType.BLOOD_SUGAR, options)
 }
 export const setTimedBloodPressure: SetTimedBloodPressure = function(options: SetTimedConfigOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  const cb = new (class implements TimedBloodPressureCallback {
-    override onResult(_data: DrinkReminderBean): void {}
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'setTimedBloodPressure failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void { succeed(options.success, options.complete); DHBleSdk.dispose(this) }
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.setTimedBloodPressureJL(timedBean(options.config))
+  setTimed(HealthMonitorType.BLOOD_PRESSURE, options)
 }
 export const setTimedBodyTemperature: SetTimedBodyTemperature = function(options: SetTimedConfigOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  const cb = new (class implements TimedBodyTemperatureCallback {
-    override onResult(_data: DrinkReminderBean): void {}
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'setTimedBodyTemperature failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void { succeed(options.success, options.complete); DHBleSdk.dispose(this) }
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.setTimedBodyTemperature(timedBean(options.config))
+  setTimed(HealthMonitorType.BODY_TEMPERATURE, options)
 }
 export const setTimedPPG: SetTimedPPG = function(options: SetTimedConfigOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  const cb = new (class implements TimedPPGCallback {
-    override onResult(_data: DrinkReminderBean): void {}
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'setTimedPPG failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void { succeed(options.success, options.complete); DHBleSdk.dispose(this) }
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.setTimedPPGJL(timedBean(options.config))
+  setTimed(HealthMonitorType.PPG, options)
 }
 
-function healthKey(metric: string): Byte {
-  const zero = 0
+function measurementType(metric: string): HealthDataType | null {
   switch (metric) {
-    case 'hr': return CmdConstants.JL_HR_DATA_TRANSFER_KEY
-    case 'bloodOxy': return CmdConstants.JL_BO_DATA_TRANSFER_KEY
-    case 'hrv': return CmdConstants.JL_HRV_DATA_TRANSFER_KEY
-    case 'pressure': return CmdConstants.JL_PRESSURE_DATA_TRANSFER_KEY
-    case 'bloodSugar': return CmdConstants.JL_BLOODSUGAR_DATA_TRANSFER_KEY
-    case 'bloodPressure': return CmdConstants.JL_BP_DATA_TRANSFER_KEY
-    default: return zero.toByte()
+    case 'hr': return HealthDataType.HEART_RATE
+    case 'bloodOxy': return HealthDataType.BLOOD_OXYGEN
+    case 'hrv': return HealthDataType.HRV
+    case 'pressure': return HealthDataType.STRESS
+    case 'bloodSugar': return HealthDataType.BLOOD_SUGAR
+    case 'bloodPressure': return HealthDataType.BLOOD_PRESSURE
+    default: return null
   }
 }
 
-function bindRealtimeCallback(): void {
-  if (realtimeCallback != null) return
-  const callback = new (class implements HealthDataBroCallback {
-    override onResult(data: HealthDataSyncBean): void {
-      const type = data.getDataType()
-      if (type == 1) { // Constants.RingHealthType.HR
-        const list = data.getHrPartData(); if (list == null || list.isEmpty()) return
-        const item: HrPartData = list.get(list.size - 1)
-        realtimeDataListener?.({ dataType: type, dataValue: item.getHr(), time: item.getTime().toDouble() } as RealtimeData)
-      } else if (type == 13) { // Constants.RingHealthType.HRV; SDK also stores it in HrPartData
-        const list = data.getHrPartData(); if (list == null || list.isEmpty()) return
-        const item: HrPartData = list.get(list.size - 1)
-        realtimeDataListener?.({ dataType: type, dataValue: item.getHr(), time: item.getTime().toDouble() } as RealtimeData)
-      } else if (type == 3) {
-        const list = data.getBoPartData(); if (list == null || list.isEmpty()) return
-        const item: BoPartData = list.get(list.size - 1)
-        realtimeDataListener?.({ dataType: type, dataValue: item.getBo(), time: item.getTime().toDouble() } as RealtimeData)
-      } else if (type == 4) {
-        const list = data.getBpPartData(); if (list == null || list.isEmpty()) return
-        const item: BpPartData = list.get(list.size - 1)
-        realtimeDataListener?.({ dataType: type, dataValue: item.getSp(), diastolic: item.getDp(), time: item.getTime().toDouble() } as RealtimeData)
-      } else if (type == 8) {
-        const list = data.getPressurePartData(); if (list == null || list.isEmpty()) return
-        const item: PressurePartData = list.get(list.size - 1)
-        realtimeDataListener?.({ dataType: type, dataValue: item.getPressure(), time: item.getTime().toDouble() } as RealtimeData)
-      } else if (type == 9) { // Constants.RingHealthType.BLOOD_SUGAR; SDK stores it in TempPartData
-        const list = data.getTempPartData(); if (list == null || list.isEmpty()) return
-        const item: TempPartData = list.get(list.size - 1)
-        realtimeDataListener?.({ dataType: type, dataValue: item.getTemp().toDouble() / 10.0, time: item.getTime().toDouble() } as RealtimeData)
-      } else if (type == 10) { // Constants.RingHealthType.MUSLIM_COUNT
-        const item = data.getMuslimCountPartData(); if (item == null) return
-        realtimeDataListener?.({ dataType: type, dataValue: item!.getCount(), time: item!.getTimeMills().toDouble() } as RealtimeData)
-      }
-    }
-    override onFail(_code: Int): void {}
-    override onSuccess(): void {}
-  })
-  realtimeCallback = callback
-  DHBleSdk.subscribeData(callback)
+function realtimeValue(data: HealthRealtimeValue): void {
+  const code = data.getDataType()
+  const type = code == HealthDataType.HEART_RATE.code ? 1
+    : code == HealthDataType.BLOOD_OXYGEN.code ? 3
+    : code == HealthDataType.BLOOD_PRESSURE.code ? 4
+    : code == HealthDataType.STRESS.code ? 8
+    : code == HealthDataType.BLOOD_SUGAR.code ? 9
+    : code == HealthDataType.HRV.code ? 13 : 0
+  if (type == 0) return
+  // The SDK already normalizes blood sugar and supplies the diastolic value separately.
+  const event = { dataType: type, dataValue: data.getValue(), time: data.getTimestamp().toDouble() } as RealtimeData
+  if (type == 4) event.diastolic = data.getExtraValue()
+  realtimeDataListener?.(event)
+}
+
+function measurementFailed(options: RealtimeMeasureOptions, code: Int): void {
+  const message = code == Constants.ERROR_NOT_WORN ? 'Device not worn' : 'Measurement failed'
+  healthCommandFailed(options.fail, options.complete, code, message)
+}
+
+// controlOpen delivers the final result to the callback supplied at start, even after a stop.
+class RealtimeSession implements HealthMeasurementCallback {
+  metric = ''
+  pendingStart: RealtimeMeasureOptions | null = null
+  stops: Array<RealtimeMeasureOptions> = []
+
+  constructor(request: RealtimeMeasureOptions) {
+    this.metric = request.metric
+    this.pendingStart = request
+  }
+
+  override onStarted(): void {
+    const start = this.pendingStart
+    if (activeMeasurement != this || start == null) return
+    this.pendingStart = null
+    succeed(start.success, start.complete)
+  }
+
+  override onData(data: HealthRealtimeValue): void {
+    if (activeMeasurement == this) realtimeValue(data)
+  }
+
+  override onFinished(result: HealthMeasurementResult): void {
+    if (activeMeasurement != this) return
+    activeMeasurement = null
+    const start = this.pendingStart
+    if (start == null) {
+      realtimeCompleteListener?.({ isSuccess: result.isSuccess(), errorCode: result.getErrorCode() } as RealtimeMeasureResult)
+    } else measurementFailed(start, result.getErrorCode())
+    this.stops.forEach((stop: RealtimeMeasureOptions): void => {
+      if (start != null || result.isSuccess()) succeed(stop.success, stop.complete)
+      else measurementFailed(stop, result.getErrorCode())
+    })
+  }
+}
+
+function cancelMeasurement(message: string): void {
+  const session = activeMeasurement
+  if (session == null) return
+  activeMeasurement = null
+  const start = session.pendingStart
+  if (start != null) fail(start.fail, start.complete, message, null)
+  else if (!ready) realtimeCompleteListener?.({ isSuccess: false, errorCode: Constants.ERROR_DEVICE_UN_CONNECT } as RealtimeMeasureResult)
+  session.stops.forEach((stop: RealtimeMeasureOptions): void => { fail(stop.fail, stop.complete, message, null) })
 }
 
 function controlHealth(options: RealtimeMeasureOptions, start: boolean): void {
-  const key = healthKey(options.metric)
-  const zero = 0
-  if (key == zero.toByte()) { const error = new RwfitFailImpl(9201004, `Unknown realtime metric: ${options.metric}`, null); options.fail?.(error); options.complete?.(error); return }
-  bindRealtimeCallback()
-  const status = new (class implements HealthDataControlCallback {
-    override onResult(data: Int): void { if (data >= 10) realtimeCompleteListener?.() }
-    override onFail(code: Int): void { fail(options.fail, options.complete, start ? 'startRealtimeMeasure failed' : 'stopRealtimeMeasure failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void { succeed(options.success, options.complete) }
-  }); DHBleSdk.subscribeData(status)
-  const state = start ? 1 : 0
-  DHBleSdk.controlHealthDataJL(key, state.toByte())
+  if (!requireReady(options.fail, options.complete)) return
+  const type = measurementType(options.metric)
+  if (type == null) {
+    invalidOptions(options.fail, options.complete, `Unknown realtime metric: ${options.metric}`)
+    return
+  }
+  if (start) {
+    cancelMeasurement('Superseded by a new measurement')
+    const session = new RealtimeSession(options)
+    activeMeasurement = session
+    DHBleSdk.controlOpen(1, type.code, session)
+    return
+  }
+  const session = activeMeasurement
+  if (session == null) {
+    // Like Flutter, send a cleanup stop but don't wait for a session that isn't tracked.
+    DHBleSdk.controlOpen(0, type.code, new RealtimeSession(options))
+    succeed(options.success, options.complete)
+    return
+  }
+  if (session.metric != options.metric) {
+    invalidOptions(options.fail, options.complete, 'Stop metric must match the active measurement')
+    return
+  }
+  session.stops.push(options)
+  if (session.stops.length == 1) DHBleSdk.controlOpen(0, type.code, session)
 }
 
 export const startRealtimeMeasure: StartRealtimeMeasure = function(options: RealtimeMeasureOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  controlHealth(options, true) }
+  controlHealth(options, true)
+}
 export const stopRealtimeMeasure: StopRealtimeMeasure = function(options: RealtimeMeasureOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  controlHealth(options, false) }
+  controlHealth(options, false)
+}
 
 export const getWorkoutState: GetWorkoutState = function(options: WorkoutStateResultOptions): void {
   if (!requireReady(options.fail, options.complete)) return
@@ -893,7 +966,7 @@ function reportFromNative(item: SportResultBean): WorkoutReport {
     startTime: start, endTime: end, date: workoutDate(start), sportType: item.getWorkModel(), duration: item.getExerciseTime(),
     step: item.getStep().toDouble(), distance: item.getDistance().toDouble(), calorie: item.getCalorie().toDouble(),
     height: item.getHeight(), pressure: item.getBarometricPressure(), cadence: item.getCadence(),
-    speed: JavaFloat.intBitsToFloat(JavaInteger.reverseBytes(item.getSpeed())).toDouble(), pace: item.getPace(),
+    speed: item.getSpeed().toDouble(), pace: item.getPace(),
     averageHeartRate: item.getAverageHr(), maxHeartRate: item.getMaxHr(), minHeartRate: item.getMinHr(),
     maxCadence: item.getMaxCadence(), minCadence: item.getMinCadence(), maxPace: item.getMaxPace(), minPace: item.getMinPace(),
     heartRateCount: item.getHrCount(), viewType: item.getViewType(),
@@ -1033,18 +1106,18 @@ export const setVibrationInterval: SetVibrationInterval = function(options: SetV
 export const getFallDetect: GetFallDetect = function(options: BooleanResultOptions): void {
   if (!requireReady(options.fail, options.complete)) return
   const cb = new (class implements FallDetectCallback {
-    override onResult(data: Int): void { const result = data == 1; options.success?.(result); options.complete?.(result); DHBleSdk.dispose(this) }
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'getFallDetect failed', code); DHBleSdk.dispose(this) }
+    override onResult(data: Int): void { const result = data == 1; options.success?.(result); options.complete?.(result) }
+    override onFail(code: Int): void { fail(options.fail, options.complete, 'getFallDetect failed', code) }
     override onSuccess(): void {}
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.getFallDetect()
+  }); DHBleSdk.getFallDetect(cb)
 }
 export const setFallDetect: SetFallDetect = function(options: EnabledOptions): void {
   if (!requireReady(options.fail, options.complete)) return
   const cb = new (class implements FallDetectCallback {
     override onResult(_data: Int): void {}
-    override onFail(code: Int): void { fail(options.fail, options.complete, 'setFallDetect failed', code); DHBleSdk.dispose(this) }
-    override onSuccess(): void { succeed(options.success, options.complete); DHBleSdk.dispose(this) }
-  }); DHBleSdk.subscribeData(cb); DHBleSdk.setFallDetect(options.enabled)
+    override onFail(code: Int): void { fail(options.fail, options.complete, 'setFallDetect failed', code) }
+    override onSuccess(): void { succeed(options.success, options.complete) }
+  }); DHBleSdk.setFallDetect(options.enabled, cb)
 }
 export const getCountReminderInterval: GetCountReminderInterval = function(options: NumberResultOptions): void {
   if (!requireReady(options.fail, options.complete)) return
@@ -1380,12 +1453,77 @@ export const ringOta: RingOta = function(options: OtaOptions): void {
   })); succeed(options.success, options.complete)
 }
 
+// The identity ACK confirms the command only. GATT is released later, in
+// onRingConnectFailed. Ignore callbacks from earlier commands and attempts.
+class AndroidUnbind implements CommonStatusCallback {
+  private options: VoidOptions
+  disconnecting = false
+
+  constructor(options: VoidOptions) { this.options = options }
+
+  start(): void {
+    if (!ready || !DHBleSdk.isBleConnected()) { this.closeLink(); return }
+    try {
+      DHBleSdk.subscribeStatus(this)
+      DHBleSdk.unbindJL()
+      setTimeout((): void => {
+        if (pendingUnbind == this && !this.disconnecting) this.finish('Unbind command timeout', null)
+      }, 10000)
+    } catch (error) { this.finish(`${error}`, null) }
+  }
+
+  override onSuccess(msgId: Int): void { this.acknowledge(msgId, 0) }
+  override onFail(msgId: Int, code: Int): void { this.acknowledge(msgId, code) }
+
+  acknowledge(msgId: Int, code: Int): void {
+    if (msgId != 0x0301 || pendingUnbind != this || this.disconnecting) return
+    if (code == 0 || code == Constants.ERROR_DEVICE_UN_CONNECT) {
+      this.closeLink()
+    } else {
+      const timeout = code == Constants.ERROR_TIME_OUT || code == Constants.ERROR_DATA_TIME_OUT
+      this.finish(timeout ? 'Unbind command timeout' : 'Unbind failed', code)
+    }
+  }
+
+  closeLink(): void {
+    this.disconnecting = true
+    DHBleSdk.dispose(this)
+    const waitForClose = connectionActive || DHBleSdk.isBleConnected()
+    try {
+      // Also cancel an in-flight connection when unbinding offline.
+      DHBleSdk.disconnect()
+    } catch (error) { this.finish(`${error}`, null); return }
+    ready = false
+    cancelMeasurement('Device not connected')
+    if (!waitForClose) { this.finish(null, null); return }
+    setTimeout((): void => {
+      if (pendingUnbind != this) return
+      if (DHBleSdk.isBleConnected()) this.finish('Disconnect timeout after unbind', null)
+      else this.finish(null, null)
+    }, 3000)
+  }
+
+  onDisconnected(): void {
+    if (this.disconnecting) this.finish(null, null)
+    else this.finish('Device not connected before unbind acknowledgement', Constants.ERROR_DEVICE_UN_CONNECT)
+  }
+
+  finish(message: string | null, code: number | null): void {
+    if (pendingUnbind != this) return
+    pendingUnbind = null
+    if (!this.disconnecting) DHBleSdk.dispose(this)
+    if (message != null) { fail(this.options.fail, this.options.complete, message, code); return }
+    connectionActive = false
+    succeed(this.options.success, this.options.complete)
+  }
+}
+
 export const unbind: Unbind = function(options: VoidOptions): void {
-  if (!requireReady(options.fail, options.complete)) return
-  const cb = new (class implements CommonStatusCallback {
-    override onSuccess(_msgId: Int): void { succeed(options.success, options.complete); DHBleSdk.dispose(this) }
-    override onFail(_msgId: Int, code: Int): void { fail(options.fail, options.complete, 'unbind failed', code); DHBleSdk.dispose(this) }
-  }); DHBleSdk.subscribeStatus(cb); DHBleSdk.unbindJL()
+  if (!requireInitialized(options.fail, options.complete)) return
+  if (pendingUnbind != null) { invalidOptions(options.fail, options.complete, 'Unbind in progress'); return }
+  const pending = new AndroidUnbind(options)
+  pendingUnbind = pending
+  pending.start()
 }
 
 export const pushMessage: PushMessage = function(options: PushMessageOptions): void {
@@ -1408,9 +1546,15 @@ export const getNotificationSwitch: GetNotificationSwitch = function(options: Js
   if (!requireReady(options.fail, options.complete)) return
   unsupported(options.fail, options.complete, 'Notification switches are not exposed by the Android SDK') }
 
-export const onRealtimeData: OnRealtimeData = function(callback: (data: RealtimeData) => void): void { realtimeDataListener = callback; if (initialized) bindRealtimeCallback() }
-export const offRealtimeData: OffRealtimeData = function(): void { realtimeDataListener = null; if (realtimeCallback != null) DHBleSdk.dispose(realtimeCallback!); realtimeCallback = null }
-export const onRealtimeMeasureComplete: OnRealtimeMeasureComplete = function(callback: () => void): void { realtimeCompleteListener = callback }
+export const onRealtimeData: OnRealtimeData = function(callback: (data: RealtimeData) => void): void {
+  realtimeDataListener = callback
+  updatePushListener()
+}
+export const offRealtimeData: OffRealtimeData = function(): void {
+  realtimeDataListener = null
+  updatePushListener()
+}
+export const onRealtimeMeasureComplete: OnRealtimeMeasureComplete = function(callback: (result: RealtimeMeasureResult) => void): void { realtimeCompleteListener = callback }
 export const offRealtimeMeasureComplete: OffRealtimeMeasureComplete = function(): void { realtimeCompleteListener = null }
 export const onWorkoutRealtimeData: OnWorkoutRealtimeData = function(callback: (data: WorkoutRealtimeData) => void): void { workoutRealtimeListener = callback }
 export const offWorkoutRealtimeData: OffWorkoutRealtimeData = function(): void { workoutRealtimeListener = null; if (workoutCallback != null) DHBleSdk.dispose(workoutCallback!); workoutCallback = null }
@@ -1431,14 +1575,69 @@ function touchAction(keyType: Int, touchType: Int): string {
   if (keyType != 1) return 'unknown'
   switch (touchType) { case 1: return 'singleTap'; case 2: return 'doubleTap'; case 3: return 'tripleTap'; case 4: return 'longPress'; case 5: return 'swing'; default: return 'unknown' }
 }
+const devicePushListener = new (class implements OnDevicePushListener {
+  override onPush(data: PushData): void {
+    const value = data.value
+    if (data.type == DevicePushType.POWER && value instanceof PowerBean) {
+      const power = value as PowerBean
+      batteryChangedListener?.({ power: power.getPower(), charging: power.getPowerStatus() == 1 } as BatteryInfo)
+    } else if (data.type == DevicePushType.COUNT_CONTROL && typeof value == 'boolean') {
+      countControlListener?.(value as boolean)
+    } else if (data.type == DevicePushType.RECORD_STATUS && value instanceof RecordStatusBean) {
+      const status = value as RecordStatusBean
+      recordStatusListener?.({
+        status: status.getStatus(), recording: status.isRecording(),
+        startTime: status.getStartTime().toDouble(), duration: status.getDuration().toDouble(),
+        totalCapacity: status.getTotalCapacity().toDouble(), remainingCapacity: status.getRemainingCapacity().toDouble()
+      } as RecordStatus)
+    } else if (data.type == DevicePushType.MUSLIM_COUNT && value instanceof MuslimCountItemBean) {
+      const item = value as MuslimCountItemBean
+      realtimeDataListener?.({ dataType: 10, dataValue: item.getCount(), time: item.getTimeMills().toDouble() } as RealtimeData)
+    } else if (data.type == DevicePushType.TOUCH_EVENT && value instanceof TouchEventBean) {
+      const bean = value as TouchEventBean
+      const keyType = bean.getKeyType()
+      const touchType = bean.getTouchType()
+      touchEventListener?.({ action: touchAction(keyType, touchType), keyType, touchType } as TouchEvent)
+    }
+  }
+})
+
+function updatePushListener(): void {
+  const needed = initialized && (touchEventListener != null || realtimeDataListener != null ||
+    batteryChangedListener != null || countControlListener != null || recordStatusListener != null)
+  if (needed == pushListenerBound) return
+  if (needed) DHBleSdk.addOnDevicePushListener(devicePushListener)
+  else DHBleSdk.removeOnDevicePushListener(devicePushListener)
+  pushListenerBound = needed
+}
+
+export const onBatteryChanged: OnBatteryChanged = function(callback: (event: BatteryInfo) => void): void {
+  batteryChangedListener = callback
+  updatePushListener()
+}
+export const offBatteryChanged: OffBatteryChanged = function(): void {
+  batteryChangedListener = null
+  updatePushListener()
+}
+export const onCountControl: OnCountControl = function(callback: (armed: boolean) => void): void {
+  countControlListener = callback
+  updatePushListener()
+}
+export const offCountControl: OffCountControl = function(): void {
+  countControlListener = null
+  updatePushListener()
+}
+export const onRecordStatus: OnRecordStatus = function(callback: (event: RecordStatus) => void): void {
+  recordStatusListener = callback
+  updatePushListener()
+}
+export const offRecordStatus: OffRecordStatus = function(): void {
+  recordStatusListener = null
+  updatePushListener()
+}
 export const onTouchEvent: OnTouchEvent = function(callback: (event: TouchEvent) => void): void {
   touchEventListener = callback
-  if (touchCallback != null) DHBleSdk.dispose(touchCallback!)
-  const cb = new (class implements TouchEventCallback {
-    override onResult(data: IntArray): void { if (data.size >= 2) touchEventListener?.({ action: touchAction(data[0], data[1]), keyType: data[0], touchType: data[1] } as TouchEvent) }
-    override onFail(_code: Int): void {}
-    override onSuccess(): void {}
-  }); touchCallback = cb; DHBleSdk.subscribeData(cb)
+  updatePushListener()
   if (musicCallback != null) DHBleSdk.dispose(musicCallback!)
   const music = new (class implements MusicPushSettingCallback {
     override onResult(data: Int): void { const action = data == 1 ? 'musicPlay' : data == 2 ? 'musicPause' : data == 3 ? 'musicNext' : data == 4 ? 'musicPrev' : data == 5 ? 'musicVolumeUp' : data == 6 ? 'musicVolumeDown' : 'unknown'; touchEventListener?.({ action, keyType: 0, touchType: 0 } as TouchEvent) }
@@ -1446,7 +1645,12 @@ export const onTouchEvent: OnTouchEvent = function(callback: (event: TouchEvent)
     override onSuccess(): void {}
   }); musicCallback = music; DHBleSdk.subscribeData(music)
 }
-export const offTouchEvent: OffTouchEvent = function(): void { touchEventListener = null; if (touchCallback != null) DHBleSdk.dispose(touchCallback!); touchCallback = null; if (musicCallback != null) DHBleSdk.dispose(musicCallback!); musicCallback = null }
+export const offTouchEvent: OffTouchEvent = function(): void {
+  touchEventListener = null
+  updatePushListener()
+  if (musicCallback != null) DHBleSdk.dispose(musicCallback!)
+  musicCallback = null
+}
 export const onCallControl: OnCallControl = function(callback: (event: CallControlEvent) => void): void {
   callControlListener = callback
   if (callCallback != null) DHBleSdk.dispose(callCallback!)

@@ -5,12 +5,18 @@
     <view v-else class="unbound-device" @click="openSearch"><view class="unbound-icon">+</view><view class="unbound-main"><view class="unbound-title">{{ text.unbound }}</view><view class="unbound-text">{{ text.bindTip }}</view></view><text class="chevron">›</text></view>
 
     <template v-if="device">
-      <view class="connection-actions"><button v-if="busy || !connected" class="connect-button" :loading="busy" :disabled="busy" @click="reconnect">{{ text.reconnect }}</button><button v-else class="outline-button" @click="disconnect">{{ text.disconnect }}</button><button class="danger-button" @click="removeDevice">{{ text.unbind }}</button></view>
+      <view class="connection-actions"><button v-if="busy || !connected" class="connect-button" :loading="busy" :disabled="busy || unbinding" @click="reconnect">{{ text.reconnect }}</button><button v-else class="outline-button" :disabled="unbinding" @click="disconnect">{{ text.disconnect }}</button><button class="danger-button" :loading="unbinding" :disabled="busy || unbinding" @click="removeDevice">{{ text.unbind }}</button></view>
       <view class="section-title">{{ text.information }}</view>
       <view class="card">
         <view class="cell" @click="refresh"><view class="cell-main"><view class="cell-title">{{ text.power }}</view><view class="cell-subtitle">{{ text.refresh }}</view></view><text class="cell-value">{{ powerText }}</text><text class="chevron">›</text></view>
         <view class="cell"><view class="cell-main"><view class="cell-title">{{ text.model }}</view></view><text class="cell-value">{{ modelText }}</text></view>
         <view class="cell"><view class="cell-main"><view class="cell-title">{{ text.firmware }}</view></view><text class="cell-value">{{ firmwareText }}</text></view>
+        <view v-for="row in details" :key="row.key" class="cell" @click="deviceSetting(row)">
+          <view class="cell-main"><view class="cell-title">{{ row.title }}</view></view>
+          <view v-if="row.swatch" class="swatch" :style="{ backgroundColor: row.swatch }"></view>
+          <text class="cell-value">{{ row.value || '--' }}</text>
+          <text v-if="row.editable && ready" class="chevron">›</text>
+        </view>
         <view class="cell" @click="openOta"><view class="cell-main"><view class="cell-title">{{ text.ota }}</view><view class="cell-subtitle">{{ text.otaTip }}</view></view><text class="cell-value support-value">{{ connected?text.available:text.needConnect }}</text><text class="chevron">›</text></view>
       </view>
       <view class="section-title">{{ text.features }}<text class="section-caption">{{ text.featureTip }}</text></view>
@@ -25,8 +31,9 @@
 
 <script>
 import { supportedSettings } from '@/common/catalog.js'
-import { getLocale } from '@/common/locale.js'
-import { api, invoke, subscribe, snapshot, reconnectDevice, disconnectDevice, unbindDevice, refreshDeviceInfo } from '@/common/rwfit.js'
+import { firmwareRows, powerText, colorOptions } from '@/common/device-info.js'
+import { getLocale, local } from '@/common/locale.js'
+import { api, invoke, subscribe, snapshot, reconnectDevice, disconnectDevice, unbindDevice, refreshDeviceInfo, updateDeviceSetting } from '@/common/rwfit.js'
 const copy={
  zh:{title:'我的设备',subtitle:'管理连接、设备信息与支持功能',unbound:'未绑定设备',bindTip:'点击搜索并连接智能戒指',reconnect:'重新连接',disconnect:'断开连接',unbind:'解除绑定',information:'设备信息',power:'设备电量',refresh:'点击刷新',model:'设备型号',firmware:'固件版本',ota:'固件升级',otaTip:'选择厂家固件文件进行升级',available:'可操作',needConnect:'需连接',features:'设备功能',featureTip:'按设备能力动态展示',execute:'立即执行',configure:'点击设置',noFeatures:'暂无可用设置',noFeaturesTip:'设备功能表未声明可配置功能。',noRing:'还没有绑定戒指',noRingTip:'绑定后这里会展示设备支持的完整设置接口。',search:'搜索设备',connecting:'连接中',connected:'已连接',ready:'已就绪',offline:'未连接',choose:'请选择',success:'设置成功',failed:'操作失败',cancel:'取消'},
  en:{title:'My device',subtitle:'Manage connection, device details and features',unbound:'No device bound',bindTip:'Tap to search and connect a smart ring',reconnect:'Reconnect',disconnect:'Disconnect',unbind:'Unbind',information:'Device information',power:'Battery',refresh:'Tap to refresh',model:'Device model',firmware:'Firmware version',ota:'Firmware upgrade',otaTip:'Select a vendor firmware file to upgrade',available:'Available',needConnect:'Connect first',features:'Device features',featureTip:'Filtered by device capabilities',execute:'Run',configure:'Configure',noFeatures:'No settings available',noFeaturesTip:'The device capability list does not expose configurable features.',noRing:'No ring bound',noRingTip:'Bind a ring to explore all device setting APIs.',search:'Search devices',connecting:'Connecting',connected:'Connected',ready:'Ready',offline:'Disconnected',choose:'Choose',success:'Updated',failed:'Operation failed',cancel:'Cancel'}
@@ -35,18 +42,53 @@ function choose(items){return new Promise(resolve=>uni.showActionSheet({itemList
 function confirm(title,content){return new Promise(resolve=>uni.showModal({title,content,success:r=>resolve(!!r.confirm),fail:()=>resolve(false)}))}
 function editable(title,placeholder){return new Promise(resolve=>uni.showModal({title,editable:true,placeholderText:placeholder,success:r=>resolve(r.confirm?String(r.content||'').trim():''),fail:()=>resolve('')}))}
 export default{
- data(){return{locale:getLocale(),device:null,connected:false,ready:false,busy:false,values:{}}},
- computed:{text(){return copy[this.locale]},address(){const d=this.device||{};return d.mac||d.uuid||d.deviceId||'-'},connectionText(){return this.busy?this.text.connecting:this.ready?this.text.ready:this.connected?this.text.connected:this.text.offline},powerText(){return this.device&&this.device.power!=null?`${this.device.power}%`:'--'},modelText(){const f=this.device&&this.device.firmware;return f?(f.deviceClazz||'--'):'--'},firmwareText(){const f=this.device&&this.device.firmware;return f?(f.deviceNo||'--'):'--'},settings(){const menu=this.device&&this.device.supportMenu;return supportedSettings(menu).map(item=>({...item,title:item[this.locale],subtitle:item[this.locale==='zh'?'zhSub':'enSub'],symbol:item[this.locale].slice(0,1)}))}},
+ data(){return{locale:getLocale(),device:null,connected:false,ready:false,busy:false,unbinding:false,values:{}}},
+ computed:{text(){return copy[this.locale]},address(){const d=this.device||{};return d.mac||d.uuid||d.deviceId||'-'},connectionText(){return this.busy?this.text.connecting:this.ready?this.text.ready:this.connected?this.text.connected:this.text.offline},powerText(){return powerText(this.device,this.locale)},
+ details(){return firmwareRows(this.device,this.locale)},
+ modelText(){const f=this.device&&this.device.firmware;return f?(f.deviceClazz||'--'):'--'},firmwareText(){const f=this.device&&this.device.firmware;return f?(f.deviceNo||'--'):'--'},settings(){const menu=this.device&&this.device.supportMenu;return supportedSettings(menu).map(item=>({...item,title:item[this.locale],subtitle:item[this.locale==='zh'?'zhSub':'enSub'],symbol:item[this.locale].slice(0,1)}))}},
  onLoad(){this.unsubscribe=subscribe(state=>this.applyState(state))},onShow(){this.locale=getLocale();this.applyState(snapshot())},onUnload(){if(this.unsubscribe)this.unsubscribe()},
  methods:{
   applyState(state){this.device=state.boundDevice;this.connected=state.connected;this.ready=state.ready},openSearch(){uni.navigateTo({url:'/pages/search/search'})},openOta(){uni.navigateTo({url:'/pages/firmware-upgrade/firmware-upgrade'})},
   async reconnect(){this.busy=true;try{await reconnectDevice();
    if(snapshot().ready)uni.showToast({title:this.text.connected,icon:'success'})
   }catch(e){this.toast(e)}finally{this.busy=false}},disconnect(){disconnectDevice().catch(e=>this.toast(e))},
-  async removeDevice(){if(!await confirm(this.text.unbind,this.locale==='zh'?'将清除 Demo 中保存的设备与健康数据。':'The saved device and local health data will be cleared.'))return;try{await unbindDevice()}catch(e){this.toast(e)}},
+  async removeDevice(){
+    if(this.busy || this.unbinding)return
+    if(!await confirm(this.text.unbind,this.locale==='zh'?'将断开设备并清除 Demo 中保存的设备信息、健康数据和运动记录。':'The device will disconnect and its saved details, health data and workout reports will be cleared from the Demo.'))return
+    this.unbinding=true
+    try{await unbindDevice();this.values={}}catch(e){this.toast(e)}finally{this.unbinding=false}
+  },
   async refresh(){if(!this.connected)return this.toast(new Error(this.text.needConnect));uni.showLoading({title:this.text.refresh});try{await refreshDeviceInfo();uni.showToast({title:this.text.success,icon:'success'})}catch(e){this.toast(e)}finally{uni.hideLoading()}},
   async select(labels,values,run,id){const index=await choose(labels);if(index<0)return;await run(values[index]);this.values={...this.values,[id]:labels[index]};uni.showToast({title:this.text.success,icon:'success'})},
   async timed(id,setter){const labels=this.locale==='zh'?['关闭','每 30 分钟','每 60 分钟']:['Off','Every 30 min','Every 60 min'];await this.select(labels,[0,30,60],value=>invoke(setter,{config:{isOpen:value>0,duration:value||60,startHour:0,startMin:0,endHour:23,endMin:59}}),id)},
+  async deviceSetting(row) {
+    if (!row.editable || !this.ready || this.busy) return
+    const action = await choose(local(['读取当前值', '修改'], ['Read current value', 'Edit']))
+    if (action < 0) return
+    let value
+    if (action === 1) {
+      if (row.key === 'deviceBodyColor') {
+        value = await choose(colorOptions(this.locale))
+        if (value < 0) return
+      } else if (row.key === 'deviceSize') {
+        const hint = local('输入 0–255 的整数，0 表示未设置', 'Enter 0–255, use 0 to unset')
+        const input = await editable(row.title, hint)
+        if (!input) return
+        if (!/^[0-9]{1,3}$/.test(input) || Number(input) > 255) return this.toast(new Error(hint))
+        value = Number(input)
+      } else {
+        const hint = local('输入 1–8 个英文字母或数字', 'Enter 1–8 letters (A–Z) or digits')
+        value = await editable(row.title, hint)
+        if (!value) return
+        if (!/^[a-zA-Z0-9]{1,8}$/.test(value)) return this.toast(new Error(hint))
+      }
+    }
+    if (!this.ready) return this.toast(new Error(this.text.needConnect))
+    uni.showLoading({ title: row.title, mask: true })
+    try { await updateDeviceSetting(row.key, value) }
+    catch (error) { this.toast(error) }
+    finally { uni.hideLoading() }
+  },
   async runSetting(item){
    if(!this.connected)return this.toast(new Error(this.text.needConnect));
    try{
@@ -77,7 +119,17 @@ export default{
     if(item.id==='fall'||item.id==='muslim'){const command=item.id==='fall'?api.setFallDetect:api.setMuslimCountEnabled;return await this.select(yesNo,[false,true],enabled=>invoke(command,{enabled}),item.id)}
     if(item.id==='count')return await this.select(['Off','30 min','60 min','90 min','120 min'],[0,30,60,90,120],intervalMinutes=>invoke(api.setCountReminderInterval,{intervalMinutes}),item.id)
     if(item.id==='sensor'){const action=await choose(this.locale==='zh'?['读取历史原始数据','开始实时 PPG+ACC','停止实时数据']:['Read raw history','Start live PPG+ACC','Stop live data']);if(action===0){const result=await invoke(api.getSensorRawHistory);uni.showModal({title:item.title,content:`${result.length} packets`,showCancel:false})}else if(action>0){await invoke(api.controlSensorRaw,{enabled:action===1,sensorType:3})}return}
-    if(item.id==='power'){const action=await choose(this.locale==='zh'?['设备关机','恢复出厂设置']:['Power off','Factory reset']);if(action<0)return;if(!await confirm(item.title,this.locale==='zh'?'该操作会断开设备，确认继续？':'This will disconnect the device. Continue?'))return;await invoke(action===0?api.powerOff:api.factoryReset);return}
+    if (item.id === 'power') {
+      const menu = this.device.supportMenu
+      const actions = []
+      if (menu.isPowerOff) actions.push({ title: local('设备关机', 'Power off'), command: api.powerOff })
+      if (menu.isFactoryReset) actions.push({ title: local('恢复出厂设置', 'Factory reset'), command: api.factoryReset })
+      if (!actions.length) return
+      const action = actions[await choose(actions.map(entry => entry.title))]
+      if (!action || !await confirm(action.title, local('该操作会断开设备，确认继续？', 'This will disconnect the device. Continue?'))) return
+      await invoke(action.command)
+      return
+    }
    }catch(e){this.toast(e)}
   },
   toast(error){uni.showToast({title:error.errMsg||error.message||this.text.failed,icon:'none',duration:2600})}
@@ -86,5 +138,6 @@ export default{
 </script>
 
 <style scoped>
+.swatch{width:24rpx;height:24rpx;border-radius:50%;border:1rpx solid rgba(0,0,0,.1)}
 .page-heading{padding:10rpx 4rpx 30rpx}.page-title{font-size:40rpx;font-weight:700}.page-subtitle{margin-top:8rpx;color:#87928d;font-size:24rpx}.unbound-device{display:flex;align-items:center;min-height:142rpx;padding:28rpx;box-sizing:border-box;border:2rpx dashed #bdc9c3;border-radius:26rpx;background:rgba(255,255,255,.72)}.unbound-icon{display:flex;align-items:center;justify-content:center;width:72rpx;height:72rpx;border-radius:50%;background:#e2f3ec;color:#0c9b6c;font-size:42rpx}.unbound-main{flex:1;margin-left:24rpx}.unbound-title{font-size:30rpx;font-weight:620}.unbound-text{margin-top:7rpx;color:#8e9893;font-size:23rpx}.connection-actions{display:flex;gap:16rpx;margin-top:22rpx}.connection-actions button{flex:1;margin:0;border-radius:999rpx;font-size:25rpx}.connect-button{background:#0c9b6c;color:#fff}.outline-button{background:#e4f2ec;color:#087e59}.danger-button{background:#fff0f0;color:#c64b4b}.setting-symbol{display:flex;align-items:center;justify-content:center;width:58rpx;height:58rpx;flex:none;margin-right:20rpx;border-radius:17rpx;background:#edf6f2;color:#168662;font-size:23rpx;font-weight:650}.support-value{color:#0c9568;max-width:180rpx;text-align:right}.device-empty{margin-top:34rpx}
 </style>

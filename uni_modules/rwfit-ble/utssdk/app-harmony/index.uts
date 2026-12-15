@@ -1,5 +1,7 @@
+import { measurementCode } from '../measurement.uts'
+import { advertisedBatteryStatus, validCustomerModel, validDeviceCode } from '../device-info.uts'
 import { abilityAccessCtrl, Permissions } from '@kit.AbilityKit'
-import { RwBleSdk } from 'rw_ble_sdk'
+import { RwBleSdk, DevicePushType } from 'rw_ble_sdk'
 import type {
   RwBleDevice, PowerBean, FirmVersionBean, SupportMenuBean, PersonBean,
   RingConnectBleCallback, ScanDeviceCallback, DrinkReminderBean,
@@ -7,14 +9,16 @@ import type {
   SportResultBean, SensorRawDataBean, SensorHistoryRawBean, AlarmRemainderBean,
   BrightScreenBean, BrightScreenTimeBean, BrightScreenLedBean, VideoHidBean,
   VibrationCountBean, HrAlertBean, BoAlertBean, HrBoActualReminderBean,
-  TouchEventBean, HealthSyncCallback, FactoryTestResult, OTACallback,
+  RecordStatusBean, MuslimCountItemBean, PushData, TouchEventBean, HealthSyncCallback, FactoryTestResult, OTACallback,
   MsgPushBean
 } from 'rw_ble_sdk'
 
 import {
   BleDevice, ConnectStateEvent, FirmwareInfo, FunctionListResult, FunctionMenu,
   Initialize, GetSdkVersion, GetPluginVersion, StartScan, StopScan, Connect,
-  Disconnect, IosSetBindedStatus, Reconnect, IsConnected, GetPower,
+  Disconnect, IosSetBindedStatus, Reconnect, IsConnected, GetPower, GetPowerOptions,
+  GetCustomerModel, SetCustomerModel, SetCustomerModelOptions,
+  GetDeviceBodyColor, SetDeviceBodyColor, SetDeviceBodyColorOptions, GetDeviceSize, SetDeviceSize, SetDeviceSizeOptions,
   GetFirmwareVersion, SetUserInfo, SetTimeFormat, GetFunctionList,
   SetRingBtName, OnScanResult, OffScanResult, OnScanFinish, OffScanFinish,
   OnConnectState, OffConnectState, OnFunctionMenu, OffFunctionMenu, VoidOptions,
@@ -49,20 +53,22 @@ import type {
   RingOta, Unbind, PushMessage, SetNotificationSwitch, GetNotificationSwitch, OnRealtimeData, OffRealtimeData, OnRealtimeMeasureComplete,
   OffRealtimeMeasureComplete, OnWorkoutRealtimeData, OffWorkoutRealtimeData, OnSyncProgress, OffSyncProgress, OnSyncResult, OffSyncResult, OnSyncFinish,
   OffSyncFinish, OnSyncError, OffSyncError, OnOtaProgress, OffOtaProgress, OnOtaFinish, OffOtaFinish, OnTouchEvent,
-  OffTouchEvent, OnCallControl, OffCallControl, OnHealthAlert, OffHealthAlert, OnHeartRateCalibration, OffHeartRateCalibration, OnSensorRawData,
+  BatteryInfo, RecordStatus, RealtimeMeasureResult, OnBatteryChanged, OffBatteryChanged, OnCountControl, OffCountControl,
+  OnRecordStatus, OffRecordStatus, OffTouchEvent, OnCallControl, OffCallControl, OnHealthAlert, OffHealthAlert, OnHeartRateCalibration, OffHeartRateCalibration, OnSensorRawData,
   OffSensorRawData, OnSensorRawStopped, OffSensorRawStopped
 } from '../interface.uts'
 
-const PLUGIN_VERSION = '0.0.1'
+const PLUGIN_VERSION = '0.0.2'
 let initialized = false
 let ready = false
 let currentDevice: BleDevice | null = null
+let reconnectTask: HarmonyReconnect | null = null
 let scanResultListener: ((device: BleDevice) => void) | null = null
 let scanFinishListener: (() => void) | null = null
 let connectStateListener: ((event: ConnectStateEvent) => void) | null = null
 let functionMenuListener: ((menu: FunctionMenu) => void) | null = null
 let realtimeDataListener: ((data: RealtimeData) => void) | null = null
-let realtimeCompleteListener: (() => void) | null = null
+let realtimeCompleteListener: ((result: RealtimeMeasureResult) => void) | null = null
 let workoutRealtimeListener: ((data: WorkoutRealtimeData) => void) | null = null
 let syncProgressListener: ((progress: number) => void) | null = null
 let syncResultListener: ((result: SyncResult) => void) | null = null
@@ -70,6 +76,9 @@ let syncFinishListener: (() => void) | null = null
 let syncErrorListener: ((error: UTSJSONObject) => void) | null = null
 let otaProgressListener: ((progress: number) => void) | null = null
 let otaFinishListener: ((result: OtaResult) => void) | null = null
+let batteryChangedListener: ((event: BatteryInfo) => void) | null = null
+let countControlListener: ((armed: boolean) => void) | null = null
+let recordStatusListener: ((event: RecordStatus) => void) | null = null
 let touchEventListener: ((event: TouchEvent) => void) | null = null
 let callControlListener: ((event: CallControlEvent) => void) | null = null
 let healthAlertListener: ((event: HealthAlertEvent) => void) | null = null
@@ -80,7 +89,7 @@ let healthSyncCallback: HealthSyncCallback | null = null
 let removeHealthRealtime: (() => void) | null = null
 let removeHealthControl: (() => void) | null = null
 let removeWorkoutRealtime: (() => void) | null = null
-let removeTouch: (() => void) | null = null
+let removeDevicePush: (() => void) | null = null
 let removeTakePhoto: (() => void) | null = null
 let removeMusicControl: (() => void) | null = null
 let removeCallControl: (() => void) | null = null
@@ -198,6 +207,11 @@ function fromNative(device: RwBleDevice): BleDevice {
     name: device.name ?? '',
     mac: device.mac ?? '',
     rssi: device.rssi ?? 0,
+    deviceClazz: device.deviceClazz ?? '',
+    batteryStatus: advertisedBatteryStatus(device.batteryStatus ?? -1),
+    deviceForm: device.deviceForm ?? -1,
+    deviceBodyColor: -1,
+    deviceSize: -1,
     uuid: device.uuid ?? device.deviceId,
     deviceId: device.deviceId
   } as BleDevice
@@ -224,6 +238,10 @@ function menuMap(bean: SupportMenuBean): UTSJSONObject {
     isBrightScreenSleepTime: bean.isBrightScreenSleepTime ?? false,
     isBrightScreenTime: bean.isBrightScreenTime ?? false,
     isSupportWorkout: bean.isNewSport ?? false,
+    isSupportCountControl: bean.isSupportCountControl ?? false,
+    isSupportCustomerModel: bean.isSupportCustomerModel ?? false,
+    isSupportDeviceBodyColor: false,
+    isSupportDeviceSize: false,
     isRememberSwitch: bean.isRememberSwitch ?? false,
     isSupportHrReminder: bean.isSupportHrReminder ?? false,
     isSupportBoReminder: bean.isSupportBoReminder ?? false,
@@ -251,18 +269,100 @@ function menuMap(bean: SupportMenuBean): UTSJSONObject {
     isSupportSensorRawSleep: bean.isSupportSensorRawSleep ?? false,
     isSupportFallDetect: bean.isSupportFallDetect ?? false,
     isSupportRecording: bean.isSupportRecording ?? false,
-    isFindDevice: false,
+    isFindDevice: bean.isFindDevice ?? false,
     isTakePhoto: bean.isTakePhoto ?? false,
     isLedLight: bean.isLEDLight ?? false,
     isWearDirection: bean.isWearDir ?? false,
-    isVideoHid: false,
+    isVideoHid: bean.isVideoHid ?? false,
     isVideoHidBook: false,
     isVideoHidMusic: false,
     isRaiseBrightScreen: bean.isRaiseBrightScreen ?? false,
-    isPowerOff: false,
-    isFactoryReset: false,
+    isPowerOff: bean.isPowerOff ?? false,
+    isFactoryReset: bean.isRecovery ?? false,
     isPushMessage: false
   } as UTSJSONObject
+}
+
+function realMac(value: string): string {
+  const mac = value.trim().replace(/[:-]/g, '').toUpperCase()
+  return /^[0-9A-F]{12}$/.test(mac) && mac != '000000000000' && mac != 'FFFFFFFFFFFF' ? mac : ''
+}
+
+// HarmonyOS can reassign deviceId after a reboot or OTA. Only the advertised
+// hardware MAC is stable enough to identify the ring during fallback scanning.
+class HarmonyReconnect implements ScanDeviceCallback {
+  mac = ''
+  stage = 'direct'
+  timer = -1
+
+  constructor(mac: string) { this.mac = mac }
+
+  clearTimer(): void {
+    if (this.timer >= 0) clearTimeout(this.timer)
+    this.timer = -1
+  }
+
+  finish(): void {
+    if (reconnectTask != this) return
+    reconnectTask = null
+    this.clearTimer()
+    if (this.stage == 'scan') RwBleSdk.stopScan()
+  }
+
+  fail(reason: string): void {
+    if (reconnectTask != this) return
+    this.finish()
+    const device = currentDevice
+    ready = false
+    currentDevice = null
+    connectStateListener?.({ state: 'failed', name: device?.name, mac: device?.mac, uuid: device?.uuid, reason } as ConnectStateEvent)
+  }
+
+  timeout(): void {
+    if (reconnectTask != this) return
+    if (this.stage == 'direct' && this.mac.length > 0) { this.scan(true); return }
+    this.stage = 'closing'
+    RwBleSdk.disconnect()
+    this.fail('connect_timeout')
+  }
+
+  connect(device: RwBleDevice): void {
+    const canScan = this.stage == 'direct' && this.mac.length > 0
+    this.timer = setTimeout((): void => this.timeout(), canScan ? 5000 : 20000)
+    try {
+      RwBleSdk.reconnectDevice(device)
+    } catch (error) {
+      if (canScan) this.scan(true)
+      else this.fail('connect_start_failed')
+    }
+  }
+
+  scan(closeDirect: boolean): void {
+    this.clearTimer()
+    // disconnect() and stopScan() call back synchronously in the bundled HAR.
+    this.stage = 'scan'
+    if (closeDirect) RwBleSdk.disconnect()
+    try {
+      RwBleSdk.startScan(this)
+    } catch (error) { this.fail('reconnect_scan_failed') }
+  }
+
+  onScanDevice(device: RwBleDevice): void {
+    if (reconnectTask != this || this.stage != 'scan') return
+    if (device.deviceId.trim().length == 0 || realMac(device.mac ?? '') != this.mac) return
+    this.stage = 'retry'
+    RwBleSdk.stopScan()
+    currentDevice = fromNative(device)
+    this.connect(device)
+  }
+
+  onScanFinish(): void {
+    if (this.stage == 'scan') this.fail('reconnect_device_not_found')
+  }
+
+  onError(code: number, error: Error): void {
+    if (this.stage == 'scan') this.fail(`reconnect_scan_failed: ${code} ${error.message}`)
+  }
 }
 
 class RwfitConnectCallback implements RingConnectBleCallback {
@@ -272,24 +372,50 @@ class RwfitConnectCallback implements RingConnectBleCallback {
   }
 
   onRingConnected(): void {
+    const task = reconnectTask
+    if (task != null) {
+      if (task.stage == 'scan' || task.stage == 'closing') return
+      task.clearTimer()
+      task.stage = 'linked'
+      task.timer = setTimeout((): void => task.timeout(), 15000)
+    }
     ready = false
     const device = currentDevice
     connectStateListener?.({ state: 'connected', name: device?.name, mac: device?.mac, uuid: device?.uuid } as ConnectStateEvent)
   }
 
   onRingConnectFailed(reason: string): void {
+    const task = reconnectTask
+    if (task != null) {
+      if (task.stage == 'scan' || task.stage == 'closing') return
+      if (task.stage == 'direct' && task.mac.length > 0 && reason != 'connect busy' && reason != 'PASSWORD_AUTH_FAILED') {
+        task.scan(false)
+      } else task.fail(reason)
+      return
+    }
     ready = false
     const device = currentDevice
     connectStateListener?.({ state: 'failed', name: device?.name, mac: device?.mac, uuid: device?.uuid, reason } as ConnectStateEvent)
   }
 
   onRingDisconnected(reason: string): void {
+    const task = reconnectTask
+    if (task != null) {
+      if (task.stage == 'scan' || task.stage == 'closing') return
+      task.finish()
+    }
     ready = false
     const device = currentDevice
     connectStateListener?.({ state: 'disconnected', name: device?.name, mac: device?.mac, uuid: device?.uuid, reason } as ConnectStateEvent)
   }
 
   onRingDidFunctionMenu(bean: SupportMenuBean): void {
+    if (currentDevice == null) return
+    const task = reconnectTask
+    if (task != null) {
+      if (task.stage != 'linked') return
+      task.finish()
+    }
     ready = true
     const device = currentDevice
     functionMenuListener?.({
@@ -302,6 +428,8 @@ class RwfitConnectCallback implements RingConnectBleCallback {
 }
 
 class RwfitScanCallback implements ScanDeviceCallback {
+  startError: RwfitFailImpl | null = null
+
   onScanDevice(device: RwBleDevice): void {
     scanResultListener?.(fromNative(device))
   }
@@ -311,7 +439,24 @@ class RwfitScanCallback implements ScanDeviceCallback {
   }
 
   onError(code: number, error: Error): void {
-    console.error(`RWFIT scan ${code}: ${error.message}`)
+    // The HAR wraps HarmonyOS errors as (-1, Error('{"code":"2900003"}')).
+    let nativeCode = code
+    if (code == -1) {
+      try {
+        const detail = JSON.parse(error.message) as UTSJSONObject
+        const value = Number(detail['code'])
+        if (value > 0) nativeCode = value
+      } catch (_) {
+        // Keep the SDK code and original message for non-JSON errors.
+      }
+    }
+    if (nativeCode == 2900003 || nativeCode == 2900001) {
+      this.startError = new RwfitFailImpl(9201002, null, nativeCode)
+    } else if (nativeCode == 201) {
+      this.startError = new RwfitFailImpl(9201003, null, nativeCode)
+    } else {
+      this.startError = new RwfitFailImpl(9201099, `BLE scan failed: ${error.message}`, nativeCode)
+    }
   }
 }
 
@@ -327,6 +472,7 @@ export const initialize: Initialize = function(options: VoidOptions): void {
       bindConnectionCallbacks()
       initialized = true
       ready = false
+      updatePushListener()
       if (realtimeDataListener != null || realtimeCompleteListener != null) bindHealthEvents()
       succeed(options.success, options.complete)
     } catch (error) {
@@ -345,7 +491,14 @@ export const getPluginVersion: GetPluginVersion = function(options: StringResult
 }
 
 function beginScan(options: VoidOptions): void {
-  RwBleSdk.startScan(new RwfitScanCallback())
+  if (reconnectTask != null) { invalidOptions(options.fail, options.complete, 'Reconnect in progress'); return }
+  // The bundled HAR reports startBLEScan failures synchronously before returning.
+  const callback = new RwfitScanCallback()
+  RwBleSdk.startScan(callback)
+  const error = callback.startError
+  if (error != null) {
+    options.fail?.(error); options.complete?.(error); return
+  }
   succeed(options.success, options.complete)
 }
 
@@ -363,6 +516,7 @@ export const stopScan: StopScan = function(options: VoidOptions): void {
 
 export const connect: Connect = function(options): void {
   if (!requireInitialized(options.fail, options.complete)) return
+  if (reconnectTask != null) { invalidOptions(options.fail, options.complete, 'Reconnect in progress'); return }
   currentDevice = options.device
   RwBleSdk.stopScan(); RwBleSdk.connectDeviceWithModel(toNative(options.device)); succeed(options.success, options.complete)
 }
@@ -373,13 +527,51 @@ export const reconnect: Reconnect = function(options): void {
     const error = new RwfitFailImpl(9201004, 'device is required on HarmonyOS', null)
     options.fail?.(error); options.complete?.(error); return
   }
-  currentDevice = options.device!
-  RwBleSdk.reconnectDevice(toNative(options.device!)); succeed(options.success, options.complete)
+  if (reconnectTask != null || RwBleSdk.isBleConnected()) {
+    invalidOptions(options.fail, options.complete, 'Already connected or reconnecting'); return
+  }
+  const saved = options.device!
+  const deviceId = (saved.deviceId ?? '').trim()
+  const id = deviceId.length > 0 ? deviceId : (saved.uuid ?? '').trim()
+  const mac = realMac(saved.mac ?? '')
+  if (id.length == 0 && mac.length == 0) {
+    invalidOptions(options.fail, options.complete, 'A deviceId or real MAC is required'); return
+  }
+  const task = new HarmonyReconnect(mac)
+  reconnectTask = task
+  currentDevice = saved
+  ready = false
+  RwBleSdk.stopScan()
+  if (id.length > 0) {
+    const device = toNative(saved)
+    device.deviceId = id
+    device.uuid = id
+    task.connect(device)
+  } else {
+    connectStateListener?.({ state: 'connecting', name: saved.name, mac: saved.mac } as ConnectStateEvent)
+    task.scan(false)
+  }
+  succeed(options.success, options.complete)
+}
+
+function disconnectNative(): void {
+  const scanning = reconnectTask?.stage == 'scan'
+  reconnectTask?.finish()
+  if (scanning) {
+    // The old GATT client was already released. No disconnect callback will follow.
+    const device = currentDevice
+    currentDevice = null
+    connectStateListener?.({
+      state: 'disconnected', name: device?.name, mac: device?.mac, uuid: device?.uuid, reason: 'manual_disconnect'
+    } as ConnectStateEvent)
+    return
+  }
+  RwBleSdk.disconnect()
 }
 
 export const disconnect: Disconnect = function(options: VoidOptions): void {
   if (!requireInitialized(options.fail, options.complete)) return
-  RwBleSdk.disconnect(); succeed(options.success, options.complete)
+  disconnectNative(); succeed(options.success, options.complete)
 }
 
 export const iosSetBindedStatus: IosSetBindedStatus = function(options): void {
@@ -391,19 +583,57 @@ export const isConnected: IsConnected = function(options: BooleanResultOptions):
   const result = RwBleSdk.isBleConnected(); options.success?.(result); options.complete?.(result)
 }
 
-export const getPower: GetPower = function(options: NumberResultOptions): void {
+export const getPower: GetPower = function(options: GetPowerOptions): void {
   if (!requireReady(options.fail, options.complete)) return
   RwBleSdk.getPower().then((bean: PowerBean) => {
-    options.success?.(bean.power); options.complete?.(bean.power)
+    options.success?.(bean.power, bean.powerStatus == 1); options.complete?.(bean.power)
   }).catch((error: Error): void => {
     const result = failure(error, 'getPower failed'); options.fail?.(result); options.complete?.(result)
   })
 }
 
+export const getCustomerModel: GetCustomerModel = function(options: StringResultOptions): void {
+  if (!requireReady(options.fail, options.complete)) return
+  RwBleSdk.getCustomerModel().then((model: string): void => resolveValue(options.success, options.complete, model))
+    .catch((error: Error): void => rejectOptions(options.fail, options.complete, error, 'getCustomerModel failed'))
+}
+
+export const setCustomerModel: SetCustomerModel = function(options: SetCustomerModelOptions): void {
+  if (!requireReady(options.fail, options.complete)) return
+  if (!validCustomerModel(options.model)) { invalidOptions(options.fail, options.complete, 'model must be 1-8 ASCII letters or digits'); return }
+  promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setCustomerModel(options.model), 'setCustomerModel')
+}
+
+export const getDeviceBodyColor: GetDeviceBodyColor = function(options: NumberResultOptions): void {
+  if (!requireReady(options.fail, options.complete)) return
+  unsupported(options.fail, options.complete, 'DeviceBodyColor is unavailable in the HarmonyOS SDK')
+}
+
+export const setDeviceBodyColor: SetDeviceBodyColor = function(options: SetDeviceBodyColorOptions): void {
+  if (!requireReady(options.fail, options.complete)) return
+  if (!validDeviceCode(options.color, 5)) { invalidOptions(options.fail, options.complete, 'color must be an integer from 0 to 5'); return }
+  unsupported(options.fail, options.complete, 'DeviceBodyColor is unavailable in the HarmonyOS SDK')
+}
+
+export const getDeviceSize: GetDeviceSize = function(options: NumberResultOptions): void {
+  if (!requireReady(options.fail, options.complete)) return
+  unsupported(options.fail, options.complete, 'DeviceSize is unavailable in the HarmonyOS SDK')
+}
+
+export const setDeviceSize: SetDeviceSize = function(options: SetDeviceSizeOptions): void {
+  if (!requireReady(options.fail, options.complete)) return
+  if (!validDeviceCode(options.size, 255)) { invalidOptions(options.fail, options.complete, 'size must be an integer from 0 to 255'); return }
+  unsupported(options.fail, options.complete, 'DeviceSize is unavailable in the HarmonyOS SDK')
+}
+
 export const getFirmwareVersion: GetFirmwareVersion = function(options: FirmwareResultOptions): void {
   if (!requireReady(options.fail, options.complete)) return
   RwBleSdk.getFirmwareVersion().then((bean: FirmVersionBean) => {
-    const result = { deviceClazz: bean.deviceClazz ?? '', deviceNo: bean.deviceNo, uiVersion: bean.uiVersion ?? '' } as FirmwareInfo
+    const result = {
+      deviceClazz: bean.deviceClazz ?? '', deviceNo: bean.deviceNo, uiVersion: bean.uiVersion ?? '',
+      customerModel: bean.customerModel ?? '', deviceForm: bean.deviceForm ?? -1,
+      deviceBodyColor: -1, deviceSize: -1
+    } as FirmwareInfo
     options.success?.(result); options.complete?.(result)
   }).catch((error: Error): void => {
     const result = failure(error, 'getFirmwareVersion failed'); options.fail?.(result); options.complete?.(result)
@@ -544,22 +774,12 @@ export const setTimedPPG: SetTimedPPG = function(options: SetTimedConfigOptions)
   promiseVoid(options.success, options.fail, options.complete, RwBleSdk.setTimedPPG(timedToNative(options.config)), 'setTimedPPG')
 }
 
-function healthType(metric: string): number {
-  switch (metric) {
-    case 'hr': return 1
-    case 'bloodOxy': return 3
-    case 'bloodPressure': return 4
-    case 'pressure': return 8
-    case 'bloodSugar': return 9
-    case 'hrv': return 13
-    default: return 0
-  }
-}
-
 function bindHealthEvents(): void {
   if (removeHealthRealtime == null) {
     removeHealthRealtime = RwBleSdk.onHealthRealtimeData((bean: HealthDataSyncBean): void => {
-      const value = bean.muslimCount ?? bean.value ?? bean.hrValue ?? bean.boValue ?? bean.hrvValue ?? bean.pressureValue ?? bean.bloodSugarValue ?? bean.bpSp ?? 0
+      // The 261212 legacy stream exposes glucose in tenths of mmol/L.
+      const value = bean.dataType == 9 ? (bean.bloodSugarValue ?? bean.value ?? 0) / 10
+        : bean.value ?? bean.hrValue ?? bean.boValue ?? bean.hrvValue ?? bean.pressureValue ?? bean.bpSp ?? 0
       realtimeDataListener?.({
         dataType: bean.dataType, dataValue: value,
         diastolic: bean.bpDp, time: bean.timestamp ?? Math.floor(Date.now() / 1000)
@@ -568,14 +788,17 @@ function bindHealthEvents(): void {
   }
   if (removeHealthControl == null) {
     removeHealthControl = RwBleSdk.onHealthControlEvent((bean: HealthControlEventBean): void => {
-      if (bean.status == 0) realtimeCompleteListener?.()
+      if (bean.status != 0) return
+      // This event carries the raw end byte. 0x02 maps to the SDK error for not worn.
+      const code = bean.endResult == 2 ? 9 : (bean.endResult ?? 0)
+      realtimeCompleteListener?.({ isSuccess: code == 0, errorCode: code } as RealtimeMeasureResult)
     })
   }
 }
 
 function controlHealth(options: RealtimeMeasureOptions, start: boolean): void {
-  const type = healthType(options.metric)
-  if (type == 0) { unsupported(options.fail, options.complete, `Unknown realtime metric: ${options.metric}`); return }
+  const type = measurementCode(options.metric)
+  if (type == 0) { invalidOptions(options.fail, options.complete, `Unknown realtime metric: ${options.metric}`); return }
   if (start) bindHealthEvents()
   promiseVoid(options.success, options.fail, options.complete, RwBleSdk.controlHealthData(type, start), start ? 'startRealtimeMeasure' : 'stopRealtimeMeasure')
 }
@@ -965,7 +1188,22 @@ export const ringOta: RingOta = function(options: OtaOptions): void {
 }
 export const unbind: Unbind = function(options: VoidOptions): void {
   if (!requireInitialized(options.fail, options.complete)) return
-  unsupported(options.fail, options.complete, 'unbind is not exposed by the HarmonyOS SDK')
+  // The Harmony SDK closes its GATT client synchronously in disconnect().
+  let stillConnected = false
+  try {
+    disconnectNative()
+    stillConnected = RwBleSdk.isBleConnected()
+  } catch (error) {
+    rejectOptions(options.fail, options.complete, error, 'Disconnect failed during unbind')
+    return
+  }
+  if (stillConnected) {
+    const error = new RwfitFailImpl(9201099, 'Disconnect failed during unbind', null)
+    options.fail?.(error); options.complete?.(error); return
+  }
+  ready = false
+  currentDevice = null
+  succeed(options.success, options.complete)
 }
 
 export const pushMessage: PushMessage = function(options: PushMessageOptions): void {
@@ -983,9 +1221,9 @@ export const getNotificationSwitch: GetNotificationSwitch = function(options: Js
   unsupported(options.fail, options.complete, 'Notification switches are not exposed by the HarmonyOS SDK')
 }
 
-export const onRealtimeData: OnRealtimeData = function(callback: (data: RealtimeData) => void): void { realtimeDataListener = callback; if (initialized) bindHealthEvents() }
-export const offRealtimeData: OffRealtimeData = function(): void { realtimeDataListener = null; removeHealthRealtime?.(); removeHealthRealtime = null }
-export const onRealtimeMeasureComplete: OnRealtimeMeasureComplete = function(callback: () => void): void { realtimeCompleteListener = callback; if (initialized) bindHealthEvents() }
+export const onRealtimeData: OnRealtimeData = function(callback: (data: RealtimeData) => void): void { realtimeDataListener = callback; updatePushListener(); if (initialized) bindHealthEvents() }
+export const offRealtimeData: OffRealtimeData = function(): void { realtimeDataListener = null; updatePushListener(); removeHealthRealtime?.(); removeHealthRealtime = null }
+export const onRealtimeMeasureComplete: OnRealtimeMeasureComplete = function(callback: (result: RealtimeMeasureResult) => void): void { realtimeCompleteListener = callback; if (initialized) bindHealthEvents() }
 export const offRealtimeMeasureComplete: OffRealtimeMeasureComplete = function(): void { realtimeCompleteListener = null; removeHealthControl?.(); removeHealthControl = null }
 export const onWorkoutRealtimeData: OnWorkoutRealtimeData = function(callback: (data: WorkoutRealtimeData) => void): void { workoutRealtimeListener = callback }
 export const offWorkoutRealtimeData: OffWorkoutRealtimeData = function(): void { workoutRealtimeListener = null; removeWorkoutRealtime?.(); removeWorkoutRealtime = null }
@@ -1001,9 +1239,41 @@ export const onOtaProgress: OnOtaProgress = function(callback: (progress: number
 export const offOtaProgress: OffOtaProgress = function(): void { otaProgressListener = null }
 export const onOtaFinish: OnOtaFinish = function(callback: (result: OtaResult) => void): void { otaFinishListener = callback }
 export const offOtaFinish: OffOtaFinish = function(): void { otaFinishListener = null }
-export const onTouchEvent: OnTouchEvent = function(callback: (event: TouchEvent) => void): void {
-  touchEventListener = callback
-  removeTouch?.(); removeTouch = RwBleSdk.onTouchEvent((bean: TouchEventBean): void => {
+function updatePushListener(): void {
+  const needed = initialized && (touchEventListener != null || realtimeDataListener != null ||
+    batteryChangedListener != null || countControlListener != null || recordStatusListener != null)
+  if (!needed) {
+    removeDevicePush?.()
+    removeDevicePush = null
+    return
+  }
+  if (removeDevicePush != null) return
+  removeDevicePush = RwBleSdk.subscribePush((data: PushData): void => {
+    if (data.type == DevicePushType.POWER) {
+      const power = data.value as PowerBean
+      batteryChangedListener?.({ power: power.power, charging: power.powerStatus == 1 } as BatteryInfo)
+      return
+    }
+    if (data.type == DevicePushType.COUNT_CONTROL) {
+      countControlListener?.(data.value as boolean)
+      return
+    }
+    if (data.type == DevicePushType.RECORD_STATUS) {
+      const status = data.value as RecordStatusBean
+      recordStatusListener?.({
+        status: status.status, recording: status.recording,
+        startTime: status.startTime, duration: status.duration,
+        totalCapacity: status.totalCapacity, remainingCapacity: status.remainingCapacity
+      } as RecordStatus)
+      return
+    }
+    if (data.type == DevicePushType.MUSLIM_COUNT) {
+      const item = data.value as MuslimCountItemBean
+      realtimeDataListener?.({ dataType: 10, dataValue: item.count, time: item.timestamp } as RealtimeData)
+      return
+    }
+    if (data.type != DevicePushType.TOUCH_EVENT) return
+    const bean = data.value as TouchEventBean
     const action = bean.keyType == 2 ? 'fallDetected'
       : bean.keyType != 1 ? 'unknown'
       : bean.touchType == 1 ? 'singleTap'
@@ -1013,6 +1283,35 @@ export const onTouchEvent: OnTouchEvent = function(callback: (event: TouchEvent)
       : bean.touchType == 5 ? 'swing' : 'unknown'
     touchEventListener?.({ action, keyType: bean.keyType, touchType: bean.touchType } as TouchEvent)
   })
+}
+
+export const onBatteryChanged: OnBatteryChanged = function(callback: (event: BatteryInfo) => void): void {
+  batteryChangedListener = callback
+  updatePushListener()
+}
+export const offBatteryChanged: OffBatteryChanged = function(): void {
+  batteryChangedListener = null
+  updatePushListener()
+}
+export const onCountControl: OnCountControl = function(callback: (armed: boolean) => void): void {
+  countControlListener = callback
+  updatePushListener()
+}
+export const offCountControl: OffCountControl = function(): void {
+  countControlListener = null
+  updatePushListener()
+}
+export const onRecordStatus: OnRecordStatus = function(callback: (event: RecordStatus) => void): void {
+  recordStatusListener = callback
+  updatePushListener()
+}
+export const offRecordStatus: OffRecordStatus = function(): void {
+  recordStatusListener = null
+  updatePushListener()
+}
+export const onTouchEvent: OnTouchEvent = function(callback: (event: TouchEvent) => void): void {
+  touchEventListener = callback
+  updatePushListener()
   removeTakePhoto?.(); removeTakePhoto = RwBleSdk.onTakePhotoEvent((value: number): void => {
     if (value == 2) touchEventListener?.({ action: 'cameraTakePicture', keyType: value, touchType: 0 } as TouchEvent)
   })
@@ -1025,7 +1324,7 @@ export const onTouchEvent: OnTouchEvent = function(callback: (event: TouchEvent)
 }
 export const offTouchEvent: OffTouchEvent = function(): void {
   touchEventListener = null
-  removeTouch?.(); removeTouch = null
+  updatePushListener()
   removeTakePhoto?.(); removeTakePhoto = null
   removeMusicControl?.(); removeMusicControl = null
 }

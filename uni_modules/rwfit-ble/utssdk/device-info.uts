@@ -1,0 +1,17 @@
+// Advertising packets report a charge state independently of getPower().
+export function advertisedBatteryStatus(value: number): number {
+  return value == 0 || value == 1 || value == 2 ? value : -1
+}
+
+export function validCustomerModel(model: string): boolean {
+  if (model.length < 1 || model.length > 8) return false
+  const allowed = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
+  for (let i = 0; i < model.length; i++) {
+    if (!allowed.includes(model.charAt(i))) return false
+  }
+  return true
+}
+
+export function validDeviceCode(value: number, max: number): boolean {
+  return value >= 0 && value <= max && Math.floor(value) == value
+}

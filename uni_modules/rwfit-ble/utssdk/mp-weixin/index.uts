@@ -1,8 +1,12 @@
+import { measurementCode } from '../measurement.uts'
+import { advertisedBatteryStatus, validCustomerModel, validDeviceCode } from '../device-info.uts'
 import { RingSdk, getSDKVersion } from './sdk/rw-ble-sdk.esm.js'
 import type {
   BleDevice, ConnectStateEvent, FirmwareInfo, FunctionListResult, FunctionMenu,
   Initialize, GetSdkVersion, GetPluginVersion, StartScan, StopScan, Connect,
-  Disconnect, IosSetBindedStatus, Reconnect, IsConnected, GetPower,
+  Disconnect, IosSetBindedStatus, Reconnect, IsConnected, GetPower, GetPowerOptions,
+  GetCustomerModel, SetCustomerModel, SetCustomerModelOptions,
+  GetDeviceBodyColor, SetDeviceBodyColor, SetDeviceBodyColorOptions, GetDeviceSize, SetDeviceSize, SetDeviceSizeOptions,
   GetFirmwareVersion, SetUserInfo, SetTimeFormat, GetFunctionList,
   SetRingBtName, OnScanResult, OffScanResult, OnScanFinish, OffScanFinish,
   OnConnectState, OffConnectState, OnFunctionMenu, OffFunctionMenu, VoidOptions,
@@ -36,17 +40,20 @@ import type {
   RingOta, Unbind, PushMessage, SetNotificationSwitch, GetNotificationSwitch, OnRealtimeData, OffRealtimeData, OnRealtimeMeasureComplete,
   OffRealtimeMeasureComplete, OnWorkoutRealtimeData, OffWorkoutRealtimeData, OnSyncProgress, OffSyncProgress, OnSyncResult, OffSyncResult, OnSyncFinish,
   OffSyncFinish, OnSyncError, OffSyncError, OnOtaProgress, OffOtaProgress, OnOtaFinish, OffOtaFinish, OnTouchEvent,
-  OffTouchEvent, OnCallControl, OffCallControl, OnHealthAlert, OffHealthAlert, OnHeartRateCalibration, OffHeartRateCalibration, OnSensorRawData,
+  BatteryInfo, RecordStatus, RealtimeMeasureResult, OnBatteryChanged, OffBatteryChanged, OnCountControl, OffCountControl,
+  OnRecordStatus, OffRecordStatus, OffTouchEvent, OnCallControl, OffCallControl, OnHealthAlert, OffHealthAlert, OnHeartRateCalibration, OffHeartRateCalibration, OnSensorRawData,
   OffSensorRawData, OnSensorRawStopped, OffSensorRawStopped
 } from '../interface.uts'
 
-const PLUGIN_VERSION = '0.0.1'
+const PLUGIN_VERSION = '0.0.2'
 let initialized = false
 let connected = false
 let client: RingSdk | null = null
 let scanSession: any | null = null
 let scanStarting = false
 let connecting = false
+let closing = false
+let failedCloseId: string | null = null
 let lifecycleBound = false
 let adapterStateListener: ((state: any) => void) | null = null
 let currentDevice: BleDevice | null = null
@@ -57,7 +64,7 @@ let scanFinishListener: (() => void) | null = null
 let connectStateListener: ((event: ConnectStateEvent) => void) | null = null
 let functionMenuListener: ((menu: FunctionMenu) => void) | null = null
 let realtimeDataListener: ((data: RealtimeData) => void) | null = null
-let realtimeCompleteListener: (() => void) | null = null
+let realtimeCompleteListener: ((result: RealtimeMeasureResult) => void) | null = null
 let workoutRealtimeListener: ((data: WorkoutRealtimeData) => void) | null = null
 let syncProgressListener: ((progress: number) => void) | null = null
 let syncResultListener: ((result: SyncResult) => void) | null = null
@@ -65,6 +72,9 @@ let syncFinishListener: (() => void) | null = null
 let syncErrorListener: ((error: UTSJSONObject) => void) | null = null
 let otaProgressListener: ((progress: number) => void) | null = null
 let otaFinishListener: ((result: OtaResult) => void) | null = null
+let batteryChangedListener: ((event: BatteryInfo) => void) | null = null
+let countControlListener: ((armed: boolean) => void) | null = null
+let recordStatusListener: ((event: RecordStatus) => void) | null = null
 let touchEventListener: ((event: TouchEvent) => void) | null = null
 let healthAlertListener: ((event: HealthAlertEvent) => void) | null = null
 let heartRateCalibrationListener: ((result: HeartRateCalibrationResult) => void) | null = null
@@ -213,7 +223,7 @@ function bindLifecycle(): void {
       connectionUnsubscribe?.(); connectionUnsubscribe = null
       deviceEventUnsubscribe?.(); deviceEventUnsubscribe = null
       client?.dispose('Bluetooth adapter unavailable')
-      client = null; connected = false; initialized = false
+      client = null; failedCloseId = null; connected = false; initialized = false
       emitState('disconnected', 'Bluetooth adapter unavailable')
     }
     wx.onBluetoothAdapterStateChange(adapterStateListener!)
@@ -236,15 +246,6 @@ function invalidOptions(options: any, message: string): void {
 function validSensorType(value: number): boolean {
   return value == 1 || value == 2 || value == 3 || value == 4 || value == 5 ||
     value == 10 || value == 11 || value == 12 || value == 13
-}
-
-const measurementCodes: UTSJSONObject = {
-  hr: 3,
-  bloodPressure: 4,
-  bloodOxy: 9,
-  hrv: 10,
-  pressure: 13,
-  bloodSugar: 16
 }
 
 const healthDataTypes: UTSJSONObject = {
@@ -301,19 +302,54 @@ function workoutReport(report: any): WorkoutReport {
 
 function handleDeviceEvent(event: any): void {
   if (event == null) return
+  if (event.type === 'power') {
+    batteryChangedListener?.({ power: event.level, charging: event.charging === true } as BatteryInfo)
+    return
+  }
+  if (event.type === 'countControl') {
+    countControlListener?.(event.armed)
+    return
+  }
+  if (event.type === 'recordStatus') {
+    const status = event.status
+    if (status == null) return
+    recordStatusListener?.({
+      status: status.recording ? 1 : 0, recording: status.recording,
+      startTime: Math.floor(status.startTime / 1000), duration: status.duration,
+      totalCapacity: status.totalCapacity, remainingCapacity: status.remainingCapacity
+    } as RecordStatus)
+    return
+  }
+  if (event.type === 'muslimCount') {
+    realtimeDataListener?.({ dataType: 10, dataValue: event.count, time: Math.floor(event.timestamp / 1000) } as RealtimeData)
+    return
+  }
   if (event.type === 'health' && (event.records ?? []).length > 0) {
     const record = event.records[event.records.length - 1]
+    // The SDK encodes blood pressure as "systolic/diastolic".
+    if (event.healthType === 'bloodPressure') {
+      const parts = String(record.value ?? '').split('/')
+      const systolic = Number(record.detail?.systolic ?? parts[0])
+      const diastolic = Number(record.detail?.diastolic ?? parts[1])
+      if (!Number.isFinite(systolic) || !Number.isFinite(diastolic)) return
+      realtimeDataListener?.({
+        dataType: 4, dataValue: systolic, diastolic,
+        time: Math.floor((record.measuredAt ?? Date.now()) / 1000)
+      } as RealtimeData)
+      return
+    }
     const rawValue = typeof record.value === 'number' ? record.value : Number(record.value ?? 0)
     realtimeDataListener?.({
       dataType: healthDataTypes[event.healthType] ?? 0,
       dataValue: Number.isFinite(rawValue) ? rawValue : 0,
-      diastolic: record.detail?.diastolic,
       time: Math.floor((record.measuredAt ?? Date.now()) / 1000)
     } as RealtimeData)
     return
   }
   if (event.type === 'healthStatus' && event.completed === true) {
-    realtimeCompleteListener?.(); return
+    const code = event.endResult ?? 0
+    realtimeCompleteListener?.({ isSuccess: code === 0, errorCode: code } as RealtimeMeasureResult)
+    return
   }
   if (event.type === 'healthAlert') {
     healthAlertListener?.({ type: event.alertType ?? -1, value: event.value ?? 0 } as HealthAlertEvent); return
@@ -355,6 +391,11 @@ function fromScan(device: any): BleDevice {
     name: device.name ?? device.localName ?? '',
     mac: device.macAddress ?? '',
     rssi: device.RSSI ?? 0,
+    systemConnected: device.systemConnected === true,
+    batteryStatus: advertisedBatteryStatus(device.batteryStatus ?? -1),
+    deviceForm: device.deviceForm ?? -1,
+    deviceBodyColor: device.deviceBodyColor ?? -1,
+    deviceSize: device.deviceSize ?? -1,
     uuid: device.deviceId,
     deviceId: device.deviceId
   } as BleDevice
@@ -370,6 +411,10 @@ function menuMap(menu: any): UTSJSONObject {
     isBrightScreenSleepTime: menu.brightScreenSleepTime ?? false,
     isBrightScreenTime: menu.brightScreenTime ?? false,
     isSupportWorkout: menu.newSport ?? menu.workout ?? false,
+    isSupportCountControl: menu.supportCountControl ?? false,
+    isSupportCustomerModel: menu.supportCustomerModel ?? false,
+    isSupportDeviceBodyColor: menu.supportDeviceBodyColor ?? false,
+    isSupportDeviceSize: menu.supportDeviceSize ?? false,
     isRememberSwitch: menu.rememberSwitch ?? false,
     isSupportHrReminder: menu.supportHrReminder ?? false,
     isSupportBoReminder: menu.supportBoReminder ?? false,
@@ -423,8 +468,8 @@ function connectDevice(device: BleDevice, successCallback?: () => void, failCall
     const error = new RwfitFailImpl(9201001, null, null)
     failCallback?.(error); completeCallback?.(error); return
   }
-  if (connecting) {
-    const error = new RwfitFailImpl(9201004, 'A connection attempt is already in progress', null)
+  if (connecting || closing || failedCloseId != null) {
+    const error = new RwfitFailImpl(9201004, 'A connection change is already in progress', null)
     failCallback?.(error); completeCallback?.(error); return
   }
   const deviceId = device.deviceId ?? device.uuid
@@ -446,6 +491,8 @@ function connectDevice(device: BleDevice, successCallback?: () => void, failCall
       deviceEventUnsubscribe?.()
       client = sdk; connected = true
       connectionUnsubscribe = sdk.onConnectionStateChange(state => {
+        // RingSdk.dispose() fires before wx.closeBLEConnection completes.
+        if (closing || client != sdk) return
         connected = state.connected
         emitState(state.connected ? 'connected' : 'disconnected')
       })
@@ -487,6 +534,7 @@ export const getPluginVersion: GetPluginVersion = function(options: StringResult
 }
 
 export const startScan: StartScan = function(options: VoidOptions): void {
+  if (closing) { invalidOptions(options, 'Disconnect in progress'); return }
   if (!initialized) {
     const error = new RwfitFailImpl(9201001, null, null); options.fail?.(error); options.complete?.(error); return
   }
@@ -531,20 +579,51 @@ export const reconnect: Reconnect = function(options): void {
   connectDevice(options.device!, options.success, options.fail, options.complete)
 }
 
-export const disconnect: Disconnect = function(options: VoidOptions): void {
+function closeConnection(options: VoidOptions, unbinding: boolean): void {
   if (!initialized) {
     const error = new RwfitFailImpl(9201001, null, null); options.fail?.(error); options.complete?.(error); return
   }
-  if (connecting) {
-    const error = new RwfitFailImpl(9201004, 'Connection startup is still in progress', null)
-    options.fail?.(error); options.complete?.(error); return
+  if (connecting || closing) { invalidOptions(options, 'A connection change is already in progress'); return }
+  const session = client
+  const retryId = failedCloseId
+  if (session == null && retryId == null) {
+    connected = false
+    if (unbinding) currentDevice = null
+    succeed(options.success, options.complete); return
   }
-  if (client == null) { connected = false; succeed(options.success, options.complete); return }
-  client!.disconnect('app request').then(() => {
-    connectionUnsubscribe?.(); connectionUnsubscribe = null
-    deviceEventUnsubscribe?.(); deviceEventUnsubscribe = null
-    client = null; connected = false; emitState('disconnected'); succeed(options.success, options.complete)
-  }).catch(error => failOptions(options.fail, options.complete, error, 'disconnect failed'))
+  closing = true
+  // RingSdk disposes the session even when the host rejects the close.
+  // Retrying disconnect() on a disposed session would silently do nothing.
+  const close = session != null ? session.disconnect(unbinding ? 'unbind' : 'app request')
+    : new Promise<void>((resolve, reject) => {
+      wx.closeBLEConnection({ deviceId: retryId!, success: () => resolve(), fail: reject })
+    })
+  close.then(() => {
+    failedCloseId = null
+    if (session != null && client == session) {
+      connectionUnsubscribe?.(); connectionUnsubscribe = null
+      deviceEventUnsubscribe?.(); deviceEventUnsubscribe = null
+      client = null
+      if (connected) { connected = false; emitState('disconnected') }
+    }
+    if (unbinding) currentDevice = null
+    closing = false
+    succeed(options.success, options.complete)
+  }, error => {
+    if (session != null && client == session) {
+      failedCloseId = session.deviceId
+      connectionUnsubscribe?.(); connectionUnsubscribe = null
+      deviceEventUnsubscribe?.(); deviceEventUnsubscribe = null
+      client = null; connected = false
+      emitState('failed', 'disconnect failed')
+    }
+    closing = false
+    failOptions(options.fail, options.complete, error, 'disconnect failed')
+  })
+}
+
+export const disconnect: Disconnect = function(options: VoidOptions): void {
+  closeConnection(options, false)
 }
 
 export const iosSetBindedStatus: IosSetBindedStatus = function(options): void {
@@ -558,13 +637,52 @@ export const isConnected: IsConnected = function(options: BooleanResultOptions):
   options.success?.(connected); options.complete?.(connected)
 }
 
-export const getPower: GetPower = function(options: NumberResultOptions): void {
+export const getPower: GetPower = function(options: GetPowerOptions): void {
   if (!ensureClient(options)) return
   client!.readPower().then(info => {
-    options.success?.(info.level); options.complete?.(info.level)
+    options.success?.(info.level, info.charging === true); options.complete?.(info.level)
   }).catch(error => {
     const result = sdkError(error, 'getPower failed'); options.fail?.(result); options.complete?.(result)
   })
+}
+
+export const getCustomerModel: GetCustomerModel = function(options: StringResultOptions): void {
+  if (!ensureClient(options)) return
+  client!.getCustomerModel().then(value => resolveValue(options, value))
+    .catch(error => rejectValue(options, error, 'getCustomerModel failed'))
+}
+
+export const setCustomerModel: SetCustomerModel = function(options: SetCustomerModelOptions): void {
+  if (!ensureClient(options)) return
+  if (!validCustomerModel(options.model)) { invalidOptions(options, 'model must be 1-8 ASCII letters or digits'); return }
+  client!.setCustomerModel(options.model).then(() => succeed(options.success, options.complete))
+    .catch(error => rejectValue(options, error, 'setCustomerModel failed'))
+}
+
+export const getDeviceBodyColor: GetDeviceBodyColor = function(options: NumberResultOptions): void {
+  if (!ensureClient(options)) return
+  client!.getDeviceBodyColor().then(value => resolveValue(options, value))
+    .catch(error => rejectValue(options, error, 'getDeviceBodyColor failed'))
+}
+
+export const setDeviceBodyColor: SetDeviceBodyColor = function(options: SetDeviceBodyColorOptions): void {
+  if (!ensureClient(options)) return
+  if (!validDeviceCode(options.color, 5)) { invalidOptions(options, 'color must be an integer from 0 to 5'); return }
+  client!.setDeviceBodyColor(options.color).then(() => succeed(options.success, options.complete))
+    .catch(error => rejectValue(options, error, 'setDeviceBodyColor failed'))
+}
+
+export const getDeviceSize: GetDeviceSize = function(options: NumberResultOptions): void {
+  if (!ensureClient(options)) return
+  client!.getDeviceSize().then(value => resolveValue(options, value))
+    .catch(error => rejectValue(options, error, 'getDeviceSize failed'))
+}
+
+export const setDeviceSize: SetDeviceSize = function(options: SetDeviceSizeOptions): void {
+  if (!ensureClient(options)) return
+  if (!validDeviceCode(options.size, 255)) { invalidOptions(options, 'size must be an integer from 0 to 255'); return }
+  client!.setDeviceSize(options.size).then(() => succeed(options.success, options.complete))
+    .catch(error => rejectValue(options, error, 'setDeviceSize failed'))
 }
 
 export const getFirmwareVersion: GetFirmwareVersion = function(options: FirmwareResultOptions): void {
@@ -573,7 +691,11 @@ export const getFirmwareVersion: GetFirmwareVersion = function(options: Firmware
     const result = {
       deviceClazz: info?.deviceModel ?? '',
       deviceNo: info?.version ?? '',
-      uiVersion: info?.uiVersion ?? ''
+      uiVersion: info?.uiVersion ?? '',
+      customerModel: info.customerModel ?? '',
+      deviceForm: info.deviceForm ?? -1,
+      deviceBodyColor: info.deviceBodyColor ?? -1,
+      deviceSize: info.deviceSize ?? -1
     } as FirmwareInfo
     options.success?.(result); options.complete?.(result)
   }).catch(error => {
@@ -656,16 +778,16 @@ export const setTimedPPG: SetTimedPPG = function(options: SetTimedConfigOptions)
 
 export const startRealtimeMeasure: StartRealtimeMeasure = function(options: RealtimeMeasureOptions): void {
   if (!ensureClient(options)) return
-  const code = measurementCodes[options.metric]
-  if (typeof code !== 'number') { rejectValue(options, 'invalid metric', 'startRealtimeMeasure failed'); return }
+  const code = measurementCode(options.metric)
+  if (code == 0) { invalidOptions(options, 'invalid metric'); return }
   client!.setHealthMeasurement(code, true).then(() => succeed(options.success, options.complete))
     .catch(error => rejectValue(options, error, 'startRealtimeMeasure failed'))
 }
 
 export const stopRealtimeMeasure: StopRealtimeMeasure = function(options: RealtimeMeasureOptions): void {
   if (!ensureClient(options)) return
-  const code = measurementCodes[options.metric]
-  if (typeof code !== 'number') { rejectValue(options, 'invalid metric', 'stopRealtimeMeasure failed'); return }
+  const code = measurementCode(options.metric)
+  if (code == 0) { invalidOptions(options, 'invalid metric'); return }
   client!.setHealthMeasurement(code, false).then(() => succeed(options.success, options.complete))
     .catch(error => rejectValue(options, error, 'stopRealtimeMeasure failed'))
 }
@@ -1186,16 +1308,7 @@ export const ringOta: RingOta = function(options: OtaOptions): void {
 }
 
 export const unbind: Unbind = function(options: VoidOptions): void {
-  if (!initialized) {
-    const error = new RwfitFailImpl(9201001, null, null); options.fail?.(error); options.complete?.(error); return
-  }
-  if (client == null) { currentDevice = null; succeed(options.success, options.complete); return }
-  client!.disconnect('unbind').then(() => {
-    deviceEventUnsubscribe?.(); deviceEventUnsubscribe = null
-    connectionUnsubscribe?.(); connectionUnsubscribe = null
-    client = null; connected = false; currentDevice = null
-    succeed(options.success, options.complete)
-  }).catch(error => rejectValue(options, error, 'unbind failed'))
+  closeConnection(options, true)
 }
 
 export const pushMessage: PushMessage = function(options: PushMessageOptions): void { unsupported(options, 'Message push is not exposed by the WeChat SDK') }
@@ -1212,7 +1325,7 @@ export const onFunctionMenu: OnFunctionMenu = function(callback: (menu: Function
 export const offFunctionMenu: OffFunctionMenu = function(): void { functionMenuListener = null }
 export const onRealtimeData: OnRealtimeData = function(callback: (data: RealtimeData) => void): void { realtimeDataListener = callback }
 export const offRealtimeData: OffRealtimeData = function(): void { realtimeDataListener = null }
-export const onRealtimeMeasureComplete: OnRealtimeMeasureComplete = function(callback: () => void): void { realtimeCompleteListener = callback }
+export const onRealtimeMeasureComplete: OnRealtimeMeasureComplete = function(callback: (result: RealtimeMeasureResult) => void): void { realtimeCompleteListener = callback }
 export const offRealtimeMeasureComplete: OffRealtimeMeasureComplete = function(): void { realtimeCompleteListener = null }
 export const onWorkoutRealtimeData: OnWorkoutRealtimeData = function(callback: (data: WorkoutRealtimeData) => void): void { workoutRealtimeListener = callback }
 export const offWorkoutRealtimeData: OffWorkoutRealtimeData = function(): void { workoutRealtimeListener = null }
@@ -1228,6 +1341,24 @@ export const onOtaProgress: OnOtaProgress = function(callback: (progress: number
 export const offOtaProgress: OffOtaProgress = function(): void { otaProgressListener = null }
 export const onOtaFinish: OnOtaFinish = function(callback: (result: OtaResult) => void): void { otaFinishListener = callback }
 export const offOtaFinish: OffOtaFinish = function(): void { otaFinishListener = null }
+export const onBatteryChanged: OnBatteryChanged = function(callback: (event: BatteryInfo) => void): void {
+  batteryChangedListener = callback
+}
+export const offBatteryChanged: OffBatteryChanged = function(): void {
+  batteryChangedListener = null
+}
+export const onCountControl: OnCountControl = function(callback: (armed: boolean) => void): void {
+  countControlListener = callback
+}
+export const offCountControl: OffCountControl = function(): void {
+  countControlListener = null
+}
+export const onRecordStatus: OnRecordStatus = function(callback: (event: RecordStatus) => void): void {
+  recordStatusListener = callback
+}
+export const offRecordStatus: OffRecordStatus = function(): void {
+  recordStatusListener = null
+}
 export const onTouchEvent: OnTouchEvent = function(callback: (event: TouchEvent) => void): void { touchEventListener = callback }
 export const offTouchEvent: OffTouchEvent = function(): void { touchEventListener = null }
 // WeChat SDK has no call-control event source. Event registration deliberately

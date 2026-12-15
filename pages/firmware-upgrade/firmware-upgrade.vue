@@ -8,6 +8,8 @@
       <view class="info-row"><text>{{ text.connection }}</text><text :class="connected?'connected':'disconnected'">{{ connected?text.connected:text.disconnected }}</text></view>
       <view class="info-row"><text>{{ text.model }}</text><text>{{ model }}</text></view>
       <view class="info-row"><text>{{ text.version }}</text><text>{{ version }}</text></view>
+      <view class="info-row"><text>{{ text.power }}</text><text>{{ battery }}</text></view>
+      <view v-for="row in details" :key="row.key" class="info-row"><text>{{ row.title }}</text><text>{{ row.value || '--' }}</text></view>
     </view>
 
     <view class="file-heading"><view class="section-title">{{ text.file }}<text class="section-caption">{{ text.maxFiles }}</text></view><button class="import-button" :disabled="upgrading" @click="importFirmware">{{ text.import }}</button></view>
@@ -27,18 +29,22 @@
 </template>
 
 <script>
+import { firmwareRows, powerText } from '@/common/device-info.js'
 import { getLocale } from '@/common/locale.js'
 import { api, invoke, subscribe, snapshot, refreshDeviceInfo } from '@/common/rwfit.js'
 import { getFirmwareFiles, addFirmwarePath, importWeChatFirmware, removeFirmwareFile, firmwareNameMatchesModel, formatFileSize, formatImportedAt } from '@/common/firmware-files.js'
 
 const copy={
- zh:{title:'固件升级',subtitle:'导入厂家提供的固件文件',warning:'升级前请确认',warningText:'仅使用设备厂家提供并确认适用于当前设备的固件。错误固件可能导致设备无法使用。',device:'当前设备',refresh:'点击刷新固件信息',connection:'连接状态',connected:'已连接',disconnected:'未连接',model:'设备型号',version:'固件版本',file:'升级文件',maxFiles:'最多保存 10 个',import:'导入文件',noFile:'还没有升级文件',fileTip:'微信小程序可从聊天导入；App 端可输入本机固件完整路径。',longPress:'长按管理',validation:'文件校验',compareModel:'对比设备型号',compareTip:'检查文件名是否包含当前型号',waiting:'请选择厂家提供的升级文件',selected:'已选择',start:'开始固件升级',upgrading:'正在升级',confirm:'确认固件升级',confirmText:'升级期间请保持应用前台、设备靠近且不要关闭蓝牙。',pathTitle:'固件文件路径',pathTip:'请输入本机固件完整路径',delete:'删除文件',deleted:'已删除',imported:'导入成功',modelMissing:'未获取到设备型号，请先刷新固件信息',modelMismatch:'固件型号不匹配',modelMismatchTip:'文件名中未找到当前设备型号。如已确认固件正确，可关闭“对比设备型号”后重试。',failed:'固件升级失败',sent:'固件数据发送完成'},
- en:{title:'Firmware upgrade',subtitle:'Import firmware supplied by the manufacturer',warning:'Before upgrading',warningText:'Only use firmware confirmed for this device. An incorrect image may make the device unusable.',device:'Current device',refresh:'Tap to refresh firmware info',connection:'Connection',connected:'Connected',disconnected:'Disconnected',model:'Device model',version:'Firmware version',file:'Firmware files',maxFiles:'Up to 10 files',import:'Import file',noFile:'No firmware file imported',fileTip:'Import from chat on WeChat, or enter a full local path in the App.',longPress:'Hold to manage',validation:'File validation',compareModel:'Compare device model',compareTip:'Check whether the filename contains',waiting:'Select vendor firmware',selected:'Selected',start:'Start upgrade',upgrading:'Upgrading',confirm:'Confirm firmware upgrade',confirmText:'Keep the app in foreground, the ring nearby, and Bluetooth enabled.',pathTitle:'Firmware file path',pathTip:'Enter the full local firmware path',delete:'Delete file',deleted:'Deleted',imported:'Imported',modelMissing:'Device model is unavailable. Refresh firmware info first.',modelMismatch:'Firmware model mismatch',modelMismatchTip:'The filename does not contain the device model. Disable model comparison only after confirming the firmware.',failed:'Firmware upgrade failed',sent:'Firmware data sent'}
+ zh:{power:'设备电量',title:'固件升级',subtitle:'导入厂家提供的固件文件',warning:'升级前请确认',warningText:'仅使用设备厂家提供并确认适用于当前设备的固件。错误固件可能导致设备无法使用。',device:'当前设备',refresh:'点击刷新固件信息',connection:'连接状态',connected:'已连接',disconnected:'未连接',model:'设备型号',version:'固件版本',file:'升级文件',maxFiles:'最多保存 10 个',import:'导入文件',noFile:'还没有升级文件',fileTip:'微信小程序可从聊天导入；App 端可输入本机固件完整路径。',longPress:'长按管理',validation:'文件校验',compareModel:'对比设备型号',compareTip:'检查文件名是否包含当前型号',waiting:'请选择厂家提供的升级文件',selected:'已选择',start:'开始固件升级',upgrading:'正在升级',confirm:'确认固件升级',confirmText:'升级期间请保持应用前台、设备靠近且不要关闭蓝牙。',pathTitle:'固件文件路径',pathTip:'请输入本机固件完整路径',delete:'删除文件',deleted:'已删除',imported:'导入成功',modelMissing:'未获取到设备型号，请先刷新固件信息',modelMismatch:'固件型号不匹配',modelMismatchTip:'文件名中未找到当前设备型号。如已确认固件正确，可关闭“对比设备型号”后重试。',failed:'固件升级失败',sent:'固件数据发送完成'},
+ en:{power:'Battery',title:'Firmware upgrade',subtitle:'Import firmware supplied by the manufacturer',warning:'Before upgrading',warningText:'Only use firmware confirmed for this device. An incorrect image may make the device unusable.',device:'Current device',refresh:'Tap to refresh firmware info',connection:'Connection',connected:'Connected',disconnected:'Disconnected',model:'Device model',version:'Firmware version',file:'Firmware files',maxFiles:'Up to 10 files',import:'Import file',noFile:'No firmware file imported',fileTip:'Import from chat on WeChat, or enter a full local path in the App.',longPress:'Hold to manage',validation:'File validation',compareModel:'Compare device model',compareTip:'Check whether the filename contains',waiting:'Select vendor firmware',selected:'Selected',start:'Start upgrade',upgrading:'Upgrading',confirm:'Confirm firmware upgrade',confirmText:'Keep the app in foreground, the ring nearby, and Bluetooth enabled.',pathTitle:'Firmware file path',pathTip:'Enter the full local firmware path',delete:'Delete file',deleted:'Deleted',imported:'Imported',modelMissing:'Device model is unavailable. Refresh firmware info first.',modelMismatch:'Firmware model mismatch',modelMismatchTip:'The filename does not contain the device model. Disable model comparison only after confirming the firmware.',failed:'Firmware upgrade failed',sent:'Firmware data sent'}
 }
 
 export default{
  data(){return{locale:getLocale(),device:null,connected:false,files:[],selectedId:'',compareModelEnabled:true,upgrading:false,progress:0,status:''}},
- computed:{text(){return copy[this.locale]},model(){const f=this.device&&this.device.firmware;return f?(f.deviceClazz||'--'):'--'},version(){const f=this.device&&this.device.firmware;return f?(f.deviceNo||'--'):'--'},selected(){return this.files.find(item=>item.id===this.selectedId)||null}},
+ computed:{
+  details(){return firmwareRows(this.device,this.locale)},
+  battery(){return powerText(this.device,this.locale)},
+  text(){return copy[this.locale]},model(){const f=this.device&&this.device.firmware;return f?(f.deviceClazz||'--'):'--'},version(){const f=this.device&&this.device.firmware;return f?(f.deviceNo||'--'):'--'},selected(){return this.files.find(item=>item.id===this.selectedId)||null}},
  onLoad(){this.status=this.text.waiting;this.unsubscribe=subscribe(s=>this.apply(s));this.refreshFiles()},
  onShow(){this.apply(snapshot());this.refreshFiles();this.refresh()},
  onUnload(){if(this.unsubscribe)this.unsubscribe();uni.setKeepScreenOn({keepScreenOn:false})},

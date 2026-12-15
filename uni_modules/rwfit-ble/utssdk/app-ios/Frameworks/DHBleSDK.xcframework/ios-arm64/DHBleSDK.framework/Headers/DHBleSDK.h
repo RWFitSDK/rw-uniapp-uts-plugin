@@ -11,6 +11,10 @@
 #pragma mark - Manager
 #import <DHBleSDK/DHBleCentralManager.h>
 #import <DHBleSDK/DHBleCommand.h>
+#import <DHBleSDK/DHGratitudeModels.h>
+
+#pragma mark - Transport（通用字节透传通道）
+#import <DHBleSDK/DHPassthroughChannel.h>
 
 //! Project version number for DHBleSDK.
 FOUNDATION_EXPORT double DHBleSDKVersionNumber;

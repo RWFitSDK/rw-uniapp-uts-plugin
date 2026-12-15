@@ -1,0 +1,13 @@
+// HarmonyOS controlHealthData and WeChat setHealthMeasurement expect the low
+// byte of the 0x05xx command. RealtimeData.dataType uses different numbers.
+export function measurementCode(metric: string): number {
+  switch (metric) {
+    case 'hr': return 0x03
+    case 'bloodPressure': return 0x04
+    case 'bloodOxy': return 0x09
+    case 'hrv': return 0x0a
+    case 'pressure': return 0x0d
+    case 'bloodSugar': return 0x10
+    default: return 0
+  }
+}

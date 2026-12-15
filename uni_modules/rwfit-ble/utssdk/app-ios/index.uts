@@ -1,7 +1,10 @@
+import { advertisedBatteryStatus, validCustomerModel, validDeviceCode } from '../device-info.uts'
 import type {
   BleDevice, ConnectState, ConnectStateEvent, FirmwareInfo, FunctionListResult, FunctionMenu,
   Initialize, GetSdkVersion, GetPluginVersion, StartScan, StopScan, Connect,
-  Disconnect, IosSetBindedStatus, Reconnect, IsConnected, GetPower,
+  Disconnect, IosSetBindedStatus, Reconnect, IsConnected, GetPower, GetPowerOptions,
+  GetCustomerModel, SetCustomerModel, SetCustomerModelOptions,
+  GetDeviceBodyColor, SetDeviceBodyColor, SetDeviceBodyColorOptions, GetDeviceSize, SetDeviceSize, SetDeviceSizeOptions,
   GetFirmwareVersion, SetUserInfo, SetTimeFormat, GetFunctionList,
   SetRingBtName, OnScanResult, OffScanResult, OnScanFinish, OffScanFinish,
   OnConnectState, OffConnectState, OnFunctionMenu, OffFunctionMenu, VoidOptions,
@@ -38,19 +41,21 @@ import type {
   RingOta, Unbind, PushMessage, SetNotificationSwitch, GetNotificationSwitch, OnRealtimeData, OffRealtimeData, OnRealtimeMeasureComplete,
   OffRealtimeMeasureComplete, OnWorkoutRealtimeData, OffWorkoutRealtimeData, OnSyncProgress, OffSyncProgress, OnSyncResult, OffSyncResult, OnSyncFinish,
   OffSyncFinish, OnSyncError, OffSyncError, OnOtaProgress, OffOtaProgress, OnOtaFinish, OffOtaFinish, OnTouchEvent,
-  OffTouchEvent, OnCallControl, OffCallControl, OnHealthAlert, OffHealthAlert, OnHeartRateCalibration, OffHeartRateCalibration, OnSensorRawData,
+  BatteryInfo, RecordStatus, RealtimeMeasureResult, OnBatteryChanged, OffBatteryChanged, OnCountControl, OffCountControl,
+  OnRecordStatus, OffRecordStatus, OffTouchEvent, OnCallControl, OffCallControl, OnHealthAlert, OffHealthAlert, OnHeartRateCalibration, OffHeartRateCalibration, OnSensorRawData,
   OffSensorRawData, OnSensorRawStopped, OffSensorRawStopped
 } from '../interface.uts'
 
-const PLUGIN_VERSION = '0.0.1'
+const PLUGIN_VERSION = '0.0.2'
 const bridge = RwfitIosNativeBridge.shared
 let initialized = false
+let unbinding = false
 let scanResultListener: ((device: BleDevice) => void) | null = null
 let scanFinishListener: (() => void) | null = null
 let connectStateListener: ((event: ConnectStateEvent) => void) | null = null
 let functionMenuListener: ((menu: FunctionMenu) => void) | null = null
 let realtimeDataListener: ((data: RealtimeData) => void) | null = null
-let realtimeCompleteListener: (() => void) | null = null
+let realtimeCompleteListener: ((result: RealtimeMeasureResult) => void) | null = null
 let workoutRealtimeListener: ((data: WorkoutRealtimeData) => void) | null = null
 let syncProgressListener: ((progress: number) => void) | null = null
 let syncResultListener: ((result: SyncResult) => void) | null = null
@@ -58,6 +63,9 @@ let syncFinishListener: (() => void) | null = null
 let syncErrorListener: ((error: UTSJSONObject) => void) | null = null
 let otaProgressListener: ((progress: number) => void) | null = null
 let otaFinishListener: ((result: OtaResult) => void) | null = null
+let batteryChangedListener: ((event: BatteryInfo) => void) | null = null
+let countControlListener: ((armed: boolean) => void) | null = null
+let recordStatusListener: ((event: RecordStatus) => void) | null = null
 let touchEventListener: ((event: TouchEvent) => void) | null = null
 let callControlListener: ((event: CallControlEvent) => void) | null = null
 let healthAlertListener: ((event: HealthAlertEvent) => void) | null = null
@@ -159,12 +167,6 @@ function nativeList(method: string, payload: UTSJSONObject, onSuccess: (value: A
 function objectValue(value: any): UTSJSONObject { return JSON.parse(JSON.stringify(value) ?? "{}") as UTSJSONObject }
 
 function eventNumber(value: any): number { return (value ?? 0) as number }
-function eventString(value: any): string {
-  if (value == null) return ''
-  // JSON round-trip unwraps Swift Optional values exposed by UTSJSONObject.
-  // Do not cast the raw Any directly: iOS would generate `as! String`.
-  return JSON.parse(JSON.stringify(value) ?? '""') as string
-}
 function eventBoolean(value: any): boolean { return (value ?? false) as boolean }
 
 function connectStateValue(value: string): ConnectState {
@@ -212,6 +214,11 @@ function eventRealtime(value: UTSJSONObject): RealtimeData {
   } as RealtimeData
   if (value['diastolic'] != null) result.diastolic = eventNumber(value['diastolic'])
   return result
+}
+
+function eventRealtimeComplete(value: UTSJSONObject): RealtimeMeasureResult {
+  const code = eventNumber(value['errorCode'])
+  return { isSuccess: code == 0, errorCode: code } as RealtimeMeasureResult
 }
 
 function eventOtaResult(value: UTSJSONObject): OtaResult {
@@ -264,7 +271,7 @@ function workoutReportValue(value: UTSJSONObject): WorkoutReport {
   return {
     startTime: eventNumber(value['startTime']),
     endTime: eventNumber(value['endTime']),
-    date: eventString(value['date']),
+    date: value.getString('date') ?? '',
     sportType: eventNumber(value['sportType']),
     duration: eventNumber(value['duration']),
     step: eventNumber(value['step']),
@@ -352,8 +359,18 @@ function vibrationValue(value: UTSJSONObject): VibrationConfig {
 }
 
 function bindNativeEvents(): void {
-  bridge.setScanResultListener((name: string, mac: string, rssi: number, uuid: string): void => {
-    scanResultListener?.({ name, mac, rssi, uuid } as BleDevice)
+  bridge.setScanResultListener((json: string): void => {
+    const value = parseObject(json)
+    // Stringifying a subscript as Any wraps the cache keys in Swift's Optional(...).
+    scanResultListener?.({
+      name: value.getString('name') ?? '', mac: value.getString('mac') ?? '',
+      rssi: eventNumber(value['rssi']), uuid: value.getString('uuid') ?? '',
+      deviceClazz: value.getString('deviceClazz') ?? '',
+      batteryStatus: advertisedBatteryStatus(eventNumber(value['batteryStatus'] ?? -1)),
+      deviceForm: eventNumber(value['deviceForm'] ?? -1),
+      deviceBodyColor: eventNumber(value['deviceBodyColor'] ?? -1),
+      deviceSize: eventNumber(value['deviceSize'] ?? -1)
+    } as BleDevice)
   })
   bridge.setScanFinishListener((): void => { scanFinishListener?.() })
   bridge.setConnectStateListener((state: string, name: string, mac: string, uuid: string, reason: string): void => {
@@ -364,6 +381,7 @@ function bindNativeEvents(): void {
     } as ConnectStateEvent)
   })
   bridge.setFunctionMenuListener((name: string, mac: string, uuid: string, json: string): void => {
+    if (unbinding) return
     console.log(`[RWFIT][iOS][callback][uts] functionMenu uuid=${uuid}`)
     functionMenuListener?.({ name, mac, uuid, raw: parseObject(json) } as FunctionMenu)
   })
@@ -378,7 +396,7 @@ function bindNativeEvents(): void {
     const value = parseObject(json)
     switch (name) {
       case 'realtimeData': realtimeDataListener?.(eventRealtime(value)); break
-      case 'realtimeMeasureComplete': realtimeCompleteListener?.(); break
+      case 'realtimeMeasureComplete': realtimeCompleteListener?.(eventRealtimeComplete(value)); break
       case 'workoutRealtimeData': workoutRealtimeListener?.({
         duration: eventNumber(value['duration']),
         steps: eventNumber(value['steps']),
@@ -392,13 +410,22 @@ function bindNativeEvents(): void {
       case 'syncError': syncErrorListener?.(value); break
       case 'otaProgress': otaProgressListener?.((value['progress'] ?? 0) as number); break
       case 'otaFinish': otaFinishListener?.(eventOtaResult(value)); break
+      case 'batteryChanged': batteryChangedListener?.({
+        power: eventNumber(value['power']), charging: eventBoolean(value['charging'])
+      } as BatteryInfo); break
+      case 'countControl': countControlListener?.(eventBoolean(value['armed'])); break
+      case 'recordStatus': recordStatusListener?.({
+        status: eventNumber(value['status']), recording: eventBoolean(value['recording']),
+        startTime: eventNumber(value['startTime']), duration: eventNumber(value['duration']),
+        totalCapacity: eventNumber(value['totalCapacity']), remainingCapacity: eventNumber(value['remainingCapacity'])
+      } as RecordStatus); break
       case 'touchEvent': touchEventListener?.({
-        action: eventString(value['action']),
+        action: value.getString('action') ?? '',
         keyType: eventNumber(value['keyType']),
         touchType: eventNumber(value['touchType'])
       } as TouchEvent); break
       case 'callControl': callControlListener?.({
-        action: eventString(value['action']), rawValue: eventNumber(value['rawValue'])
+        action: value.getString('action') ?? '', rawValue: eventNumber(value['rawValue'])
       } as CallControlEvent); break
       case 'healthAlert': healthAlertListener?.({
         type: eventNumber(value['type']), value: eventNumber(value['value'])
@@ -438,6 +465,7 @@ export const getPluginVersion: GetPluginVersion = function(options: StringResult
 }
 
 export const startScan: StartScan = function(options: VoidOptions): void {
+  if (unbinding) { invalidOptions(options.fail, options.complete, 'Unbind in progress'); return }
   if (!initialized) { const error = new RwfitFailImpl(9201001, null, null); options.fail?.(error); options.complete?.(error); return }
   const authorization = bridge.bluetoothAuthorizationStatus().toInt()
   if (authorization == 1 || authorization == 2) {
@@ -453,6 +481,7 @@ export const stopScan: StopScan = function(options: VoidOptions): void {
 }
 
 export const connect: Connect = function(options): void {
+  if (unbinding) { invalidOptions(options.fail, options.complete, 'Unbind in progress'); return }
   if (!requireInitialized(options.fail, options.complete)) return
   const device = options.device!
   bridge.connect(
@@ -467,16 +496,19 @@ export const connect: Connect = function(options): void {
 }
 
 export const reconnect: Reconnect = function(options): void {
+  if (unbinding) { invalidOptions(options.fail, options.complete, 'Unbind in progress'); return }
   if (!requireInitialized(options.fail, options.complete)) return
   bridge.reconnect(); succeed(options.success, options.complete)
 }
 
 export const disconnect: Disconnect = function(options: VoidOptions): void {
+  if (unbinding) { invalidOptions(options.fail, options.complete, 'Unbind in progress'); return }
   if (!requireInitialized(options.fail, options.complete)) return
   bridge.disconnect(); succeed(options.success, options.complete)
 }
 
 export const iosSetBindedStatus: IosSetBindedStatus = function(options): void {
+  if (unbinding && options.isBinded) { invalidOptions(options.fail, options.complete, 'Unbind in progress'); return }
   if (!requireInitialized(options.fail, options.complete)) return
   bridge.setBinded(options.isBinded); succeed(options.success, options.complete)
 }
@@ -485,23 +517,57 @@ export const isConnected: IsConnected = function(options: BooleanResultOptions):
   const result = bridge.isConnected(); options.success?.(result); options.complete?.(result)
 }
 
-export const getPower: GetPower = function(options: NumberResultOptions): void {
+export const getPower: GetPower = function(options: GetPowerOptions): void {
   if (!requireReady(options.fail, options.complete)) return
-  bridge.getPower((code: number, power: number, message: string): void => {
-    if (code == 0) { options.success?.(power); options.complete?.(power) }
+  bridge.getPower((code: number, power: number, charging: boolean, message: string): void => {
+    if (code == 0) { options.success?.(power, charging); options.complete?.(power) }
     else { const error = nativeFailure(code, message); options.fail?.(error); options.complete?.(error) }
   })
 }
 
+export const getCustomerModel: GetCustomerModel = function(options: StringResultOptions): void {
+  nativeInvoke('getCustomerModel', {} as UTSJSONObject, (value: UTSJSONObject): void => {
+    const model = value.getString('model') ?? ''
+    options.success?.(model); options.complete?.(model)
+  }, options.fail, options.complete)
+}
+
+export const setCustomerModel: SetCustomerModel = function(options: SetCustomerModelOptions): void {
+  if (!validCustomerModel(options.model)) { invalidOptions(options.fail, options.complete, 'model must be 1-8 ASCII letters or digits'); return }
+  nativeVoid('setCustomerModel', { model: options.model } as UTSJSONObject, options.success, options.fail, options.complete)
+}
+
+export const getDeviceBodyColor: GetDeviceBodyColor = function(options: NumberResultOptions): void {
+  nativeNumber('getDeviceBodyColor', {} as UTSJSONObject, options.success, options.fail, options.complete)
+}
+
+export const setDeviceBodyColor: SetDeviceBodyColor = function(options: SetDeviceBodyColorOptions): void {
+  if (!validDeviceCode(options.color, 5)) { invalidOptions(options.fail, options.complete, 'color must be an integer from 0 to 5'); return }
+  nativeVoid('setDeviceBodyColor', { color: options.color } as UTSJSONObject, options.success, options.fail, options.complete)
+}
+
+export const getDeviceSize: GetDeviceSize = function(options: NumberResultOptions): void {
+  nativeNumber('getDeviceSize', {} as UTSJSONObject, options.success, options.fail, options.complete)
+}
+
+export const setDeviceSize: SetDeviceSize = function(options: SetDeviceSizeOptions): void {
+  if (!validDeviceCode(options.size, 255)) { invalidOptions(options.fail, options.complete, 'size must be an integer from 0 to 255'); return }
+  nativeVoid('setDeviceSize', { size: options.size } as UTSJSONObject, options.success, options.fail, options.complete)
+}
+
 export const getFirmwareVersion: GetFirmwareVersion = function(options: FirmwareResultOptions): void {
   if (!requireReady(options.fail, options.complete)) return
-  bridge.getFirmware((code: number, deviceClazz: string, deviceNo: string, uiVersion: string, message: string): void => {
-    if (code == 0) {
-      const result = { deviceClazz, deviceNo, uiVersion } as FirmwareInfo
-      options.success?.(result); options.complete?.(result)
-    } else {
-      const error = nativeFailure(code, message); options.fail?.(error); options.complete?.(error)
-    }
+  bridge.getFirmware((code: number, json: string, message: string): void => {
+    if (code != 0) { fail(options.fail, options.complete, code, message); return }
+    const value = parseObject(json)
+    const result = {
+      deviceClazz: value.getString('deviceClazz') ?? '', deviceNo: value.getString('deviceNo') ?? '',
+      uiVersion: value.getString('uiVersion') ?? '', customerModel: value.getString('customerModel') ?? '',
+      deviceForm: eventNumber(value['deviceForm'] ?? -1),
+      deviceBodyColor: eventNumber(value['deviceBodyColor'] ?? -1),
+      deviceSize: eventNumber(value['deviceSize'] ?? -1)
+    } as FirmwareInfo
+    options.success?.(result); options.complete?.(result)
   })
 }
 
@@ -648,7 +714,10 @@ export const removeHealthDataCallback: RemoveHealthDataCallback = function(optio
 export const ringOta: RingOta = function(options: OtaOptions): void { nativeVoid('ringOta', { path: options.path } as UTSJSONObject, options.success, options.fail, options.complete) }
 export const unbind: Unbind = function(options: VoidOptions): void {
   if (!requireInitialized(options.fail, options.complete)) return
+  if (unbinding) { invalidOptions(options.fail, options.complete, 'Unbind in progress'); return }
+  unbinding = true
   bridge.invoke('unbind', payloadJSON='{}', completion=(code: number, _json: string, message: string): void => {
+    unbinding = false
     if (code == 0) succeed(options.success, options.complete)
     else fail(options.fail, options.complete, code, message)
   })
@@ -659,7 +728,7 @@ export const getNotificationSwitch: GetNotificationSwitch = function(options: Js
 
 export const onRealtimeData: OnRealtimeData = function(callback: (data: RealtimeData) => void): void { realtimeDataListener = callback }
 export const offRealtimeData: OffRealtimeData = function(): void { realtimeDataListener = null }
-export const onRealtimeMeasureComplete: OnRealtimeMeasureComplete = function(callback: () => void): void { realtimeCompleteListener = callback }
+export const onRealtimeMeasureComplete: OnRealtimeMeasureComplete = function(callback: (result: RealtimeMeasureResult) => void): void { realtimeCompleteListener = callback }
 export const offRealtimeMeasureComplete: OffRealtimeMeasureComplete = function(): void { realtimeCompleteListener = null }
 export const onWorkoutRealtimeData: OnWorkoutRealtimeData = function(callback: (data: WorkoutRealtimeData) => void): void { workoutRealtimeListener = callback }
 export const offWorkoutRealtimeData: OffWorkoutRealtimeData = function(): void { workoutRealtimeListener = null }
@@ -675,6 +744,24 @@ export const onOtaProgress: OnOtaProgress = function(callback: (progress: number
 export const offOtaProgress: OffOtaProgress = function(): void { otaProgressListener = null }
 export const onOtaFinish: OnOtaFinish = function(callback: (result: OtaResult) => void): void { otaFinishListener = callback }
 export const offOtaFinish: OffOtaFinish = function(): void { otaFinishListener = null }
+export const onBatteryChanged: OnBatteryChanged = function(callback: (event: BatteryInfo) => void): void {
+  batteryChangedListener = callback
+}
+export const offBatteryChanged: OffBatteryChanged = function(): void {
+  batteryChangedListener = null
+}
+export const onCountControl: OnCountControl = function(callback: (armed: boolean) => void): void {
+  countControlListener = callback
+}
+export const offCountControl: OffCountControl = function(): void {
+  countControlListener = null
+}
+export const onRecordStatus: OnRecordStatus = function(callback: (event: RecordStatus) => void): void {
+  recordStatusListener = callback
+}
+export const offRecordStatus: OffRecordStatus = function(): void {
+  recordStatusListener = null
+}
 export const onTouchEvent: OnTouchEvent = function(callback: (event: TouchEvent) => void): void { touchEventListener = callback }
 export const offTouchEvent: OffTouchEvent = function(): void { touchEventListener = null }
 export const onCallControl: OnCallControl = function(callback: (event: CallControlEvent) => void): void { callControlListener = callback }

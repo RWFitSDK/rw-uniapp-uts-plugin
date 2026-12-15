@@ -31,6 +31,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// 开始搜索 注意:如果设备未解绑,即使搜索到设备也不调用代理返回设备列表
 + (void)startScan;
+/// 兼容旧调用，与 startScan 行为相同，建议使用 startScan。
+/// @param customerCode 兼容保留，参数被忽略，不进行客户代码过滤。
++ (void)startScanWithCustomerCode:(nullable NSNumber *)customerCode;
 /// 停止搜索
 + (void)stopScan;
 
@@ -62,8 +65,6 @@ NS_ASSUME_NONNULL_BEGIN
 /// 设置是否打印日志
 /// @param isLog 是否打印日志
 + (void)setLogStatus:(BOOL)isLog;
-///是否为Telink平台设备
-+ (BOOL)isTelinkDevice;
 
 /// 蓝牙连接代理
 @property (nonatomic, weak) id<DHBleConnectDelegate> connectDelegate;
