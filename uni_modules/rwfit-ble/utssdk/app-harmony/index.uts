@@ -16,6 +16,7 @@ import type {
 import {
   BleDevice, ConnectStateEvent, FirmwareInfo, FunctionListResult, FunctionMenu,
   Initialize, GetSdkVersion, GetPluginVersion, StartScan, StopScan, Connect,
+  SetLogEnable, GetSdkLogPath, SdkLogEvent, OnSdkLog, OffSdkLog,
   Disconnect, IosSetBindedStatus, Reconnect, IsConnected, GetPower, GetPowerOptions,
   GetCustomerModel, SetCustomerModel, SetCustomerModelOptions,
   GetDeviceBodyColor, SetDeviceBodyColor, SetDeviceBodyColorOptions, GetDeviceSize, SetDeviceSize, SetDeviceSizeOptions,
@@ -58,7 +59,7 @@ import type {
   OffSensorRawData, OnSensorRawStopped, OffSensorRawStopped
 } from '../interface.uts'
 
-const PLUGIN_VERSION = '0.0.2'
+const PLUGIN_VERSION = '0.0.3'
 let initialized = false
 let ready = false
 let currentDevice: BleDevice | null = null
@@ -97,8 +98,8 @@ let removeHealthAlert: (() => void) | null = null
 let removeCalibration: (() => void) | null = null
 let removeSensorRaw: (() => void) | null = null
 
-function succeed(successCallback?: () => void, completeCallback?: (result: any | null) => void): void {
-  successCallback?.(); completeCallback?.(null)
+function succeed(successCallback?: () => void, completeCallback?: (result: any) => void): void {
+  successCallback?.(); completeCallback?.({} as UTSJSONObject)
 }
 
 function failure(errorValue: any, message: string = 'HarmonyOS RWFIT SDK error'): RwfitFailImpl {
@@ -110,14 +111,14 @@ function failure(errorValue: any, message: string = 'HarmonyOS RWFIT SDK error')
   return new RwfitFailImpl(9201099, text, null)
 }
 
-function rejectOptions(failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any | null) => void) | null, errorValue: any, message: string): void {
+function rejectOptions(failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any) => void) | null, errorValue: any, message: string): void {
   const error = failure(errorValue, message)
   failCallback?.(error); completeCallback?.(error)
 }
 
 function unsupported(
   failCallback: ((error: RwfitFail) => void) | null,
-  completeCallback: ((result: any | null) => void) | null,
+  completeCallback: ((result: any) => void) | null,
   message: string
 ): void {
   const error = new RwfitFailImpl(9201007, message, null)
@@ -126,7 +127,7 @@ function unsupported(
 
 function invalidOptions(
   failCallback: ((error: RwfitFail) => void) | null,
-  completeCallback: ((result: any | null) => void) | null,
+  completeCallback: ((result: any) => void) | null,
   message: string
 ): void {
   const error = new RwfitFailImpl(9201004, message, null)
@@ -135,7 +136,7 @@ function invalidOptions(
 
 function requireInitialized(
   failCallback: ((error: RwfitFail) => void) | null,
-  completeCallback: ((result: any | null) => void) | null
+  completeCallback: ((result: any) => void) | null
 ): boolean {
   if (initialized) return true
   const error = new RwfitFailImpl(9201001, null, null)
@@ -145,7 +146,7 @@ function requireInitialized(
 
 function requireReady(
   failCallback: ((error: RwfitFail) => void) | null,
-  completeCallback: ((result: any | null) => void) | null
+  completeCallback: ((result: any) => void) | null
 ): boolean {
   if (!requireInitialized(failCallback, completeCallback)) return false
   if (ready && RwBleSdk.isBleConnected()) return true
@@ -161,7 +162,7 @@ function validSensorType(value: number): boolean {
 
 function requestBluetoothPermission(
   failCallback: ((error: RwfitFail) => void) | null,
-  completeCallback: ((result: any | null) => void) | null,
+  completeCallback: ((result: any) => void) | null,
   onGranted: () => void
 ): void {
   const context = UTSHarmony.getUIAbilityContext()
@@ -181,7 +182,7 @@ function requestBluetoothPermission(
 function promiseVoid(
   successCallback: (() => void) | null,
   failCallback: ((error: RwfitFail) => void) | null,
-  completeCallback: ((result: any | null) => void) | null,
+  completeCallback: ((result: any) => void) | null,
   promise: Promise<void>,
   name: string
 ): void {
@@ -480,6 +481,26 @@ export const initialize: Initialize = function(options: VoidOptions): void {
     }
   })
 }
+
+export const setLogEnable: SetLogEnable = function(options: EnabledOptions): void {
+  RwBleSdk.setLogEnable(options.enabled)
+  succeed(options.success, options.complete)
+}
+
+export const getSdkLogPath: GetSdkLogPath = function(options: StringResultOptions): void {
+  let path: string
+  try {
+    RwBleSdk.flushLog()
+    path = UTSHarmony.getUIAbilityContext().filesDir + '/logger/devices'
+  } catch (error) {
+    rejectOptions(options.fail, options.complete, error, 'Unable to get SDK log directory'); return
+  }
+  options.success?.(path); options.complete?.(path)
+}
+
+// Only WeChat provides a live SDK log callback.
+export const onSdkLog: OnSdkLog = function(_callback: (event: SdkLogEvent) => void): void {}
+export const offSdkLog: OffSdkLog = function(): void {}
 
 export const getSdkVersion: GetSdkVersion = function(options: StringResultOptions): void {
   const result = RwBleSdk.getSDKVersion(); options.success?.(result); options.complete?.(result)

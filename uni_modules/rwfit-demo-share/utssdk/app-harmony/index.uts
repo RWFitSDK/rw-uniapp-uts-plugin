@@ -1,0 +1,45 @@
+import { uniformTypeDescriptor } from '@kit.ArkData'
+import { fileUri } from '@kit.CoreFileKit'
+import { systemShare } from '@kit.ShareKit'
+import fs from '@ohos.file.fs'
+
+// The SDK retains a small set of daily files. Never follow links or share a directory.
+function latestLog(directory: string): string {
+  if (!fs.accessSync(directory)) return ''
+  let latest = ''
+  let modified = -1
+  for (const name of fs.listFileSync(directory)) {
+    if (!name.endsWith('.log')) continue
+    const path = directory + '/' + name
+    const stat = fs.lstatSync(path)
+    if (!stat.isFile()) continue
+    if (stat.mtime > modified || (stat.mtime == modified && path > latest)) {
+      latest = path
+      modified = stat.mtime
+    }
+  }
+  return latest
+}
+
+export function shareLatestLog(directory: string, callback: (status: string) => void): void {
+  try {
+    const context = UTSHarmony.getUIAbilityContext()
+    const path = latestLog(directory)
+    if (path.length == 0) { callback('empty'); return }
+    const data = new systemShare.SharedData({
+      utd: uniformTypeDescriptor.UniformDataType.FILE,
+      uri: fileUri.getUriFromPath(path),
+      title: path.substring(path.lastIndexOf('/') + 1)
+    } as systemShare.SharedRecord)
+    new systemShare.ShareController(data).show(context, {
+      selectionMode: systemShare.SelectionMode.SINGLE,
+      previewMode: systemShare.SharePreviewMode.DETAIL
+    } as systemShare.ShareControllerOptions).then((): void => callback('opened')).catch((error: Error): void => {
+      console.error('SDK log share failed', error.message)
+      callback('failed')
+    })
+  } catch (error) {
+    console.error('SDK log lookup failed', error)
+    callback('failed')
+  }
+}

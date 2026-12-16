@@ -199,6 +199,23 @@ onBatteryChanged(({ power, charging }) => {
 
 `charging` 为 `false` 时无法判断是否已充满。扫描时的 `batteryStatus` 单独保留。
 
+## SDK 日志
+
+Android、iOS、鸿蒙默认开启 SDK 文件日志，无需连接设备即可获取日志目录。
+Android 和鸿蒙可用 `setLogEnable({ enabled: false })` 关闭记录，传入 `true` 恢复。
+当前 iOS SDK 的此开关仅控制控制台打印，关闭后仍会写入日志文件。
+
+```js
+getSdkLogPath({ success: path => console.log(path), fail: console.error })
+```
+
+返回应用沙箱内的绝对路径。Android、鸿蒙为 `files/logger/devices`，iOS 为
+`Documents/DeviceLog`。鸿蒙会先刷新日志缓冲区。尚未记录日志时，目录可能不存在。
+
+微信小程序只支持 `onSdkLog(({ timestamp, type, message }) => {})` 和 `offSdkLog()`。
+`timestamp` 为毫秒时间戳，`type` 为 `send`、`receive`、`connection` 或 `error`。
+SDK 不在小程序内保存日志文件。
+
 ## 调用与错误
 
 四端异步接口统一采用 callback options：
@@ -207,9 +224,12 @@ onBatteryChanged(({ power, charging }) => {
 {
   success?: (result) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 ```
+
+`complete` 可省略。无返回值的操作成功时传入空对象 `{}`，有返回值时传入原结果，
+失败时传入与 `fail` 相同的错误对象。请用 `success` 和 `fail` 判断操作结果。
 
 公共错误包含 `errCode`、`errMsg` 和可选的原生错误码 `nativeCode`。带
 `fail/complete` 的命令型 API 在当前平台或设备不支持时统一返回 `9201007`，不以
@@ -264,7 +284,7 @@ iOS 的 `setNotificationSwitch` 不再支持 `isMessenger`、`isWechatWork`、
 
 ## 版本
 
-- 插件版本：`0.0.2`
+- 插件版本：`0.0.3`
 - Android SDK：`RW_SDK_V2_20261212`
 - iOS SDK：`RW_SDK_V2_261212`
 - HarmonyOS 和微信小程序 SDK：`RW_SDK_V2.0.0_20261212`

@@ -20,47 +20,48 @@ export interface RwfitFail extends IUniError {
   nativeCode?: number | null
 }
 
+/** Void success calls success() and complete({}). Failure passes the same error to fail and complete. */
 export type VoidOptions = {
   success?: () => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type StringResultOptions = {
   success?: (result: string) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type BooleanResultOptions = {
   success?: (result: boolean) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 /** Connected-device query. The first argument remains the battery percentage. */
 export type GetPowerOptions = {
   success?: (power: number, charging: boolean) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type NumberResultOptions = {
   success?: (result: number) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type JsonResultOptions = {
   success?: (result: UTSJSONObject) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type JsonListResultOptions = {
   success?: (result: Array<UTSJSONObject>) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type BleDevice = {
@@ -269,45 +270,45 @@ export type SetCustomerModelOptions = {
   model: string
   success?: () => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type SetDeviceBodyColorOptions = {
   color: number
   success?: () => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type SetDeviceSizeOptions = {
   size: number
   success?: () => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type FirmwareResultOptions = {
   success?: (result: FirmwareInfo) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type FunctionListResultOptions = {
   success?: (result: FunctionListResult) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type TimedConfigResultOptions = {
   success?: (result: TimedConfig) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type WorkoutStateResultOptions = {
   success?: (result: WorkoutState) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type WorkoutReportListResultOptions = {
@@ -315,7 +316,7 @@ export type WorkoutReportListResultOptions = {
   // Array<any>. Every item still conforms to WorkoutReport.
   success?: (result: Array<any>) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type AlarmListResultOptions = {
@@ -323,37 +324,37 @@ export type AlarmListResultOptions = {
   // Array<Alarm> here makes iOS cast a JS [Any] callback to [Alarm] and abort.
   success?: (result: Array<any>) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type ScheduleToggleResultOptions = {
   success?: (result: ScheduleToggle) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type LedLevelResultOptions = {
   success?: (result: LedLevel) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type VibrationResultOptions = {
   success?: (result: VibrationConfig) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type HeartRateAlertResultOptions = {
   success?: (result: HeartRateAlertConfig) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type BloodOxygenAlertResultOptions = {
   success?: (result: BloodOxygenAlertConfig) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
 export type SensorRawListResultOptions = {
@@ -361,46 +362,53 @@ export type SensorRawListResultOptions = {
   // at the uni-app JS/native callback boundary.
   success?: (result: Array<any>) => void
   fail?: (error: RwfitFail) => void
-  complete?: (result: any | null) => void
+  complete?: (result: any) => void
 }
 
-export type ConnectOptions = { device: BleDevice, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type ReconnectOptions = { device?: BleDevice | null, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type SetBindedOptions = { isBinded: boolean, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type SetUserInfoOptions = { info: UserInfo, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type SetTimeFormatOptions = { format: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type SetRingBtNameOptions = { name: string, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type SetTimedConfigOptions = { config: TimedConfig, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type RealtimeMeasureOptions = { metric: RealtimeMetric, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type WorkoutControlOptions = { sportType: number, controlType: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type EnabledOptions = { enabled: boolean, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type PowerControlOptions = { type: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type PhotoControlOptions = { state: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type PhoneControlOptions = { action: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type HeartRateAlertOptions = { config: HeartRateAlertConfig, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type BloodOxygenAlertOptions = { config: BloodOxygenAlertConfig, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type SetVibrationIntervalOptions = { intervalMs: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type SetCountReminderIntervalOptions = { intervalMinutes: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type SetBrightScreenTimeOptions = { timeSecond: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type SetVideoHidOptions = { hidOpen: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type SetAlarmVibrationDurationOptions = { duration: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type SensorRawControlOptions = { enabled: boolean, sensorType: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
+export type ConnectOptions = { device: BleDevice, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type ReconnectOptions = { device?: BleDevice | null, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type SetBindedOptions = { isBinded: boolean, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type SetUserInfoOptions = { info: UserInfo, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type SetTimeFormatOptions = { format: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type SetRingBtNameOptions = { name: string, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type SetTimedConfigOptions = { config: TimedConfig, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type RealtimeMeasureOptions = { metric: RealtimeMetric, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type WorkoutControlOptions = { sportType: number, controlType: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type EnabledOptions = { enabled: boolean, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type PowerControlOptions = { type: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type PhotoControlOptions = { state: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type PhoneControlOptions = { action: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type HeartRateAlertOptions = { config: HeartRateAlertConfig, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type BloodOxygenAlertOptions = { config: BloodOxygenAlertConfig, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type SetVibrationIntervalOptions = { intervalMs: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type SetCountReminderIntervalOptions = { intervalMinutes: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type SetBrightScreenTimeOptions = { timeSecond: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type SetVideoHidOptions = { hidOpen: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type SetAlarmVibrationDurationOptions = { duration: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type SensorRawControlOptions = { enabled: boolean, sensorType: number, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
 // uni-app exposes complex arrays from JS as Array<any>. Each item must conform
 // to Alarm and is normalized by the platform implementation before SDK use.
-export type SetAlarmOptions = { alarms: Array<any>, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type ScheduleToggleOptions = { config: ScheduleToggle, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type LedLevelOptions = { config: LedLevel, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type BondOptions = { type: number, mac: string, success?: (result: boolean) => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type WearHandOptions = { isRight: boolean, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type VibrationOptions = { config: VibrationConfig, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type OtaOptions = { path: string, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type PushMessageOptions = { message: UTSJSONObject, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
-export type SetNotificationSwitchOptions = { switches: UTSJSONObject, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any | null) => void }
+export type SetAlarmOptions = { alarms: Array<any>, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type ScheduleToggleOptions = { config: ScheduleToggle, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type LedLevelOptions = { config: LedLevel, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type BondOptions = { type: number, mac: string, success?: (result: boolean) => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type WearHandOptions = { isRight: boolean, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type VibrationOptions = { config: VibrationConfig, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type OtaOptions = { path: string, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type PushMessageOptions = { message: UTSJSONObject, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
+export type SetNotificationSwitchOptions = { switches: UTSJSONObject, success?: () => void, fail?: (error: RwfitFail) => void, complete?: (result: any) => void }
 
 // Core lifecycle and connection.
 export type Initialize = (options: VoidOptions) => void
 export type GetSdkVersion = (options: StringResultOptions) => void
 export type GetPluginVersion = (options: StringResultOptions) => void
+/** Native apps only. Returns an absolute directory, which may not exist until the first log. */
+export type GetSdkLogPath = (options: StringResultOptions) => void
+export type SetLogEnable = (options: EnabledOptions) => void
+/** WeChat only. Unix milliseconds, category (send/receive/connection/error), and SDK message. */
+export type SdkLogEvent = { timestamp: number, type: string, message: string }
+export type OnSdkLog = (callback: (event: SdkLogEvent) => void) => void
+export type OffSdkLog = () => void
 export type StartScan = (options: VoidOptions) => void
 export type StopScan = (options: VoidOptions) => void
 export type Connect = (options: ConnectOptions) => void

@@ -87,9 +87,16 @@ initialize({ success: () => startScan({ fail }), fail })
 | 通话与通知 | `controlPhone`、`onCallControl`、`pushMessage`、`get/setNotificationSwitch`，依平台和设备能力使用 |
 | 原始传感器 | `controlSensorRaw`、`getSensorRawHistory`、`onSensorRawData`、`onSensorRawStopped` |
 
-## 5. 错误处理
+## 5. SDK 日志
+
+- Android、iOS、鸿蒙用 `getSdkLogPath({ success, fail })` 获取日志目录。
+- `setLogEnable({ enabled: false })` 在 Android 和鸿蒙上可关闭 SDK 日志。当前 iOS SDK 仅关闭控制台打印，日志文件仍会写入。
+- 微信小程序用 `onSdkLog(({ timestamp, type, message }) => {})` 接收日志，调用 `offSdkLog()` 停止监听。
+
+## 6. 错误处理
 
 `fail` 返回 `errCode`、`errMsg` 和可选的 `nativeCode`。
+无返回值的操作成功时，`complete` 收到 `{}`。请用 `success` 和 `fail` 判断操作结果。
 
 | 错误码 | 处理建议 |
 | --- | --- |
@@ -100,3 +107,13 @@ initialize({ success: () => startScan({ fail }), fail })
 | 9201006 | 操作超时，检查连接后重试 |
 | 9201007 | 平台或设备不支持该操作 |
 | 9201099 | 查看 `errMsg` 和 `nativeCode` |
+
+---
+
+## UTS 插件修订记录
+
+**v0.0.3_20261212** (2026.12.16)
+
+- Android、iOS、鸿蒙新增日志开关 `setLogEnable` 和日志目录查询 `getSdkLogPath`
+- 微信小程序新增日志监听 `onSdkLog` 和取消监听 `offSdkLog`
+- Demo 新增日志分享功能，Android 和 iOS 分享 ZIP，鸿蒙分享最新日志文件

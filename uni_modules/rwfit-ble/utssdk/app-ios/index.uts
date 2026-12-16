@@ -2,6 +2,7 @@ import { advertisedBatteryStatus, validCustomerModel, validDeviceCode } from '..
 import type {
   BleDevice, ConnectState, ConnectStateEvent, FirmwareInfo, FunctionListResult, FunctionMenu,
   Initialize, GetSdkVersion, GetPluginVersion, StartScan, StopScan, Connect,
+  SetLogEnable, GetSdkLogPath, SdkLogEvent, OnSdkLog, OffSdkLog,
   Disconnect, IosSetBindedStatus, Reconnect, IsConnected, GetPower, GetPowerOptions,
   GetCustomerModel, SetCustomerModel, SetCustomerModelOptions,
   GetDeviceBodyColor, SetDeviceBodyColor, SetDeviceBodyColorOptions, GetDeviceSize, SetDeviceSize, SetDeviceSizeOptions,
@@ -46,7 +47,7 @@ import type {
   OffSensorRawData, OnSensorRawStopped, OffSensorRawStopped
 } from '../interface.uts'
 
-const PLUGIN_VERSION = '0.0.2'
+const PLUGIN_VERSION = '0.0.3'
 const bridge = RwfitIosNativeBridge.shared
 let initialized = false
 let unbinding = false
@@ -73,8 +74,8 @@ let heartRateCalibrationListener: ((result: HeartRateCalibrationResult) => void)
 let sensorRawListener: ((packet: SensorRawPacket) => void) | null = null
 let sensorStoppedListener: ((event: SensorRawStoppedEvent) => void) | null = null
 
-function succeed(successCallback?: () => void, completeCallback?: (result: any | null) => void): void {
-  successCallback?.(); completeCallback?.(null)
+function succeed(successCallback?: () => void, completeCallback?: (result: any) => void): void {
+  successCallback?.(); completeCallback?.({} as UTSJSONObject)
 }
 
 function nativeFailure(code: number, message: string): RwfitFailImpl {
@@ -86,18 +87,18 @@ function nativeFailure(code: number, message: string): RwfitFailImpl {
   return new RwfitFailImpl(9201099, message, code)
 }
 
-function fail(failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any | null) => void) | null, code: number, message: string): void {
+function fail(failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any) => void) | null, code: number, message: string): void {
   const error = nativeFailure(code, message)
   failCallback?.(error); completeCallback?.(error)
 }
 
-function invalidOptions(failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any | null) => void) | null, message: string): void {
+function invalidOptions(failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any) => void) | null, message: string): void {
   const error = new RwfitFailImpl(9201004, message, null)
   failCallback?.(error); completeCallback?.(error)
 }
 
 function requireInitialized(failCallback: ((error: RwfitFail) => void) | null,
-  completeCallback: ((result: any | null) => void) | null): boolean {
+  completeCallback: ((result: any) => void) | null): boolean {
   if (initialized) return true
   const error = new RwfitFailImpl(9201001, null, null)
   failCallback?.(error); completeCallback?.(error)
@@ -105,7 +106,7 @@ function requireInitialized(failCallback: ((error: RwfitFail) => void) | null,
 }
 
 function requireReady(failCallback: ((error: RwfitFail) => void) | null,
-  completeCallback: ((result: any | null) => void) | null): boolean {
+  completeCallback: ((result: any) => void) | null): boolean {
   if (!requireInitialized(failCallback, completeCallback)) return false
   if (bridge.isReady()) return true
   const error = new RwfitFailImpl(9201005, null, null)
@@ -124,7 +125,7 @@ function parseObject(json: string): UTSJSONObject {
 }
 
 function nativeInvoke(method: string, payload: UTSJSONObject, onSuccess: (value: UTSJSONObject) => void,
-  failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any | null) => void) | null): void {
+  failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any) => void) | null): void {
   if (!requireReady(failCallback, completeCallback)) return
   bridge.invoke(method, payloadJSON=JSON.stringify(payload) ?? "{}", completion=(code: number, json: string, message: string): void => {
     if (code == 0) onSuccess(parseObject(json))
@@ -133,12 +134,12 @@ function nativeInvoke(method: string, payload: UTSJSONObject, onSuccess: (value:
 }
 
 function nativeVoid(method: string, payload: UTSJSONObject, successCallback: (() => void) | null,
-  failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any | null) => void) | null): void {
+  failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any) => void) | null): void {
   nativeInvoke(method, payload, (_value: UTSJSONObject): void => { succeed(successCallback, completeCallback) }, failCallback, completeCallback)
 }
 
 function nativeNumber(method: string, payload: UTSJSONObject, successCallback: ((value: number) => void) | null,
-  failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any | null) => void) | null): void {
+  failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any) => void) | null): void {
   if (!requireReady(failCallback, completeCallback)) return
   bridge.invoke(method, payloadJSON=JSON.stringify(payload) ?? "{}", completion=(code: number, json: string, message: string): void => {
     if (code == 0) { const value = JSON.parse(json) as number; successCallback?.(value); completeCallback?.(value) }
@@ -147,7 +148,7 @@ function nativeNumber(method: string, payload: UTSJSONObject, successCallback: (
 }
 
 function nativeBoolean(method: string, payload: UTSJSONObject, successCallback: ((value: boolean) => void) | null,
-  failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any | null) => void) | null): void {
+  failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any) => void) | null): void {
   if (!requireReady(failCallback, completeCallback)) return
   bridge.invoke(method, payloadJSON=JSON.stringify(payload) ?? "{}", completion=(code: number, json: string, message: string): void => {
     if (code == 0) { const value = JSON.parse(json) as boolean; successCallback?.(value); completeCallback?.(value) }
@@ -156,7 +157,7 @@ function nativeBoolean(method: string, payload: UTSJSONObject, successCallback: 
 }
 
 function nativeList(method: string, payload: UTSJSONObject, onSuccess: (value: Array<UTSJSONObject>) => void,
-  failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any | null) => void) | null): void {
+  failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any) => void) | null): void {
   if (!requireReady(failCallback, completeCallback)) return
   bridge.invoke(method, payloadJSON=JSON.stringify(payload) ?? "{}", completion=(code: number, json: string, message: string): void => {
     if (code == 0) onSuccess(JSON.parse(json) as Array<UTSJSONObject>)
@@ -454,6 +455,23 @@ export const initialize: Initialize = function(options: VoidOptions): void {
   }
   initialized = true; succeed(options.success, options.complete)
 }
+
+export const setLogEnable: SetLogEnable = function(options: EnabledOptions): void {
+  bridge.setLogEnable(options.enabled)
+  succeed(options.success, options.complete)
+}
+
+export const getSdkLogPath: GetSdkLogPath = function(options: StringResultOptions): void {
+  const path = bridge.sdkLogPath()
+  if (path.length == 0) {
+    fail(options.fail, options.complete, -1, 'Documents directory is unavailable'); return
+  }
+  options.success?.(path); options.complete?.(path)
+}
+
+// Only WeChat provides a live SDK log callback.
+export const onSdkLog: OnSdkLog = function(_callback: (event: SdkLogEvent) => void): void {}
+export const offSdkLog: OffSdkLog = function(): void {}
 
 export const getSdkVersion: GetSdkVersion = function(options: StringResultOptions): void {
   const result = bridge.sdkVersion(); options.success?.(result); options.complete?.(result)

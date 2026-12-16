@@ -1,0 +1,8 @@
+{
+  "id": "rwfit-demo-share",
+  "displayName": "RWFIT Demo HarmonyOS log sharing",
+  "version": "1.0.0",
+  "description": "Share the latest SDK log from the HarmonyOS demo.",
+  "dcloudext": { "type": "uts" },
+  "uni_modules": { "dependencies": [], "encrypt": [] }
+}

@@ -4,6 +4,7 @@ import { RingSdk, getSDKVersion } from './sdk/rw-ble-sdk.esm.js'
 import type {
   BleDevice, ConnectStateEvent, FirmwareInfo, FunctionListResult, FunctionMenu,
   Initialize, GetSdkVersion, GetPluginVersion, StartScan, StopScan, Connect,
+  SetLogEnable, GetSdkLogPath, SdkLogEvent, OnSdkLog, OffSdkLog,
   Disconnect, IosSetBindedStatus, Reconnect, IsConnected, GetPower, GetPowerOptions,
   GetCustomerModel, SetCustomerModel, SetCustomerModelOptions,
   GetDeviceBodyColor, SetDeviceBodyColor, SetDeviceBodyColorOptions, GetDeviceSize, SetDeviceSize, SetDeviceSizeOptions,
@@ -45,7 +46,7 @@ import type {
   OffSensorRawData, OnSensorRawStopped, OffSensorRawStopped
 } from '../interface.uts'
 
-const PLUGIN_VERSION = '0.0.2'
+const PLUGIN_VERSION = '0.0.3'
 let initialized = false
 let connected = false
 let client: RingSdk | null = null
@@ -81,8 +82,8 @@ let heartRateCalibrationListener: ((result: HeartRateCalibrationResult) => void)
 let sensorRawListener: ((packet: SensorRawPacket) => void) | null = null
 let sensorStoppedListener: ((event: SensorRawStoppedEvent) => void) | null = null
 
-function succeed(successCallback?: () => void, completeCallback?: (result: any | null) => void): void {
-  successCallback?.(); completeCallback?.(null)
+function succeed(successCallback?: () => void, completeCallback?: (result: any) => void): void {
+  successCallback?.(); completeCallback?.({} as UTSJSONObject)
 }
 
 function sdkError(value: any, message: string): RwfitFailImpl {
@@ -104,7 +105,7 @@ function sdkError(value: any, message: string): RwfitFailImpl {
   return new RwfitFailImpl(9201099, `${message}: ${detail}`, nativeCode)
 }
 
-function failOptions(failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any | null) => void) | null, value: any, message: string): void {
+function failOptions(failCallback: ((error: RwfitFail) => void) | null, completeCallback: ((result: any) => void) | null, value: any, message: string): void {
   const error = sdkError(value, message); failCallback?.(error); completeCallback?.(error)
 }
 
@@ -463,7 +464,7 @@ function emitState(state: 'connecting' | 'connected' | 'disconnected' | 'failed'
   } as ConnectStateEvent)
 }
 
-function connectDevice(device: BleDevice, successCallback?: () => void, failCallback?: (error: RwfitFail) => void, completeCallback?: (result: any | null) => void): void {
+function connectDevice(device: BleDevice, successCallback?: () => void, failCallback?: (error: RwfitFail) => void, completeCallback?: (result: any) => void): void {
   if (!initialized) {
     const error = new RwfitFailImpl(9201001, null, null)
     failCallback?.(error); completeCallback?.(error); return
@@ -522,6 +523,22 @@ export const initialize: Initialize = function(options: VoidOptions): void {
     (): void => openBluetoothAdapter(options),
     (error: any): void => failOptions(options.fail, options.complete, error, 'Bluetooth permission denied')
   )
+}
+
+export const setLogEnable: SetLogEnable = function(options: EnabledOptions): void {
+  unsupported(options, 'Use onSdkLog/offSdkLog on WeChat Mini Program')
+}
+
+export const getSdkLogPath: GetSdkLogPath = function(options: StringResultOptions): void {
+  unsupported(options, 'The WeChat SDK does not save log files')
+}
+
+export const onSdkLog: OnSdkLog = function(callback: (event: SdkLogEvent) => void): void {
+  RingSdk.setLogCallback(log => callback({ timestamp: log.timestamp, type: log.type, message: log.message }))
+}
+
+export const offSdkLog: OffSdkLog = function(): void {
+  RingSdk.setLogCallback(null)
 }
 
 export const getSdkVersion: GetSdkVersion = function(options: StringResultOptions): void {

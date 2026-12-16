@@ -1,8 +1,16 @@
 <template>
   <view class="page home-page">
+    <!-- #ifdef APP-PLUS -->
+    <view v-if="iosLogZip" style="display:none" :zip="iosLogZip" :change:zip="iosShare.open" />
+    <!-- #endif -->
     <view class="hero">
       <view><view class="hero-title">{{ text.greeting }}</view><view class="hero-subtitle">{{ text.subtitle }}</view></view>
-      <view class="language" @click="changeLanguage">{{ locale === 'zh' ? 'EN' : '中文' }}</view>
+      <view class="hero-actions">
+        <!-- #ifdef APP-PLUS || APP-HARMONY -->
+        <button class="share-logs" :disabled="sharingLogs" @click="shareLogs">{{ locale === 'zh' ? '分享日志' : 'Share logs' }}</button>
+        <!-- #endif -->
+        <view class="language" @click="changeLanguage">{{ locale === 'zh' ? 'EN' : '中文' }}</view>
+      </view>
     </view>
 
     <view v-if="boundDevice" class="device-card" @click="openDevice">
@@ -30,7 +38,10 @@
 
 <script>
 import { supportedHealthTypes } from '@/common/catalog.js'
-import { getLocale, toggleLocale, formatTime } from '@/common/locale.js'
+import { getLocale, toggleLocale, formatTime, local } from '@/common/locale.js'
+// #ifdef APP-PLUS || APP-HARMONY
+import { shareSdkLogs } from '@/common/sdk-log-share.js'
+// #endif
 import { subscribe, snapshot, syncHealth, ensureDeviceReady } from '@/common/rwfit.js'
 
 const copy = {
@@ -67,7 +78,7 @@ function latestValue(state, definition) {
 }
 
 export default {
-  data() { return { locale: getLocale(), boundDevice: null, connected: false, ready: false, syncing: false, progress: 0, lastSyncAt: 0, cards: [] } },
+  data() { return { locale: getLocale(), sharingLogs: false, iosLogZip: '', boundDevice: null, connected: false, ready: false, syncing: false, progress: 0, lastSyncAt: 0, cards: [] } },
   computed: {
     text() { return copy[this.locale] },
     address() { const d = this.boundDevice || {}; return d.mac || d.uuid || d.deviceId || '-' },
@@ -93,6 +104,32 @@ export default {
     finally { uni.stopPullDownRefresh() }
   },
   methods: {
+    // #ifdef APP-PLUS || APP-HARMONY
+    async shareLogs() {
+      if (this.sharingLogs) return
+      this.sharingLogs = true
+      uni.showLoading({ title: local('正在准备日志', 'Preparing logs'), mask: true })
+      let message = ''
+      try {
+        if (!await shareSdkLogs(path => { this.iosLogZip = path })) message = local('暂无 SDK 日志', 'No SDK logs yet')
+      } catch (error) {
+        console.error('[RWFIT] SDK log export failed', error)
+        message = local('分享 SDK 日志失败', 'Failed to share SDK logs')
+      } finally {
+        uni.hideLoading()
+        this.sharingLogs = false
+      }
+      if (message) uni.showToast({ title: message, icon: 'none' })
+    },
+    // #endif
+    // #ifdef APP-PLUS
+    iosShareFinished(error) {
+      this.iosLogZip = ''
+      if (!error) return
+      console.error('[RWFIT] iOS share sheet failed', error)
+      uni.showToast({ title: local('分享 SDK 日志失败', 'Failed to share SDK logs'), icon: 'none' })
+    },
+    // #endif
     applyState(state) {
       this.boundDevice = state.boundDevice; this.connected = state.connected; this.ready = state.ready
       this.syncing = state.healthSyncing; this.progress = state.healthSyncProgress; this.lastSyncAt = state.lastHealthSyncAt
@@ -109,9 +146,57 @@ export default {
 }
 </script>
 
+<!-- #ifdef APP-PLUS -->
+<script module="iosShare" lang="renderjs">
+// In iOS the WebView invokes UIKit on the main thread. The service JS runs on a worker.
+function shareIOS(path) {
+  const ios = plus.ios
+  if (!ios.invoke('NSThread', 'isMainThread')) throw new Error('iOS sharing requires the main thread')
+  const app = ios.invoke('UIApplication', 'sharedApplication')
+  const window = ios.invoke(app, 'keyWindow')
+  let presenter = window && ios.invoke(window, 'rootViewController')
+  if (!presenter) throw new Error('No active view controller')
+  let next = ios.invoke(presenter, 'presentedViewController')
+  while (next) {
+    presenter = next
+    next = ios.invoke(presenter, 'presentedViewController')
+  }
+  const url = ios.invoke('NSURL', 'fileURLWithPath:', path)
+  if (!url) throw new Error('Unable to create the SDK log file URL')
+  // Keep the NSURL native instead of serializing it inside a JS array.
+  const items = ios.invoke('NSArray', 'arrayWithObject:', url)
+  if (!items) throw new Error('Unable to prepare the SDK log attachment')
+  const sheet = ios.invoke(ios.invoke('UIActivityViewController', 'alloc'),
+    'initWithActivityItems:applicationActivities:', items, null)
+  if (!sheet) throw new Error('Unable to create the share sheet')
+  const popover = ios.invoke(sheet, 'popoverPresentationController')
+  if (popover) {
+    const view = ios.invoke(presenter, 'view')
+    ios.invoke(popover, 'setSourceView:', view)
+    ios.invoke(popover, 'setSourceRect:', ios.invoke(view, 'bounds'))
+  }
+  ios.invoke(presenter, 'presentViewController:animated:completion:', sheet, true, null)
+}
+
+export default {
+  methods: {
+    open(path) {
+      if (!path) return
+      let message = ''
+      try { shareIOS(path) }
+      catch (error) { message = error.message || String(error) }
+      this.$ownerInstance.callMethod('iosShareFinished', message)
+    }
+  }
+}
+</script>
+<!-- #endif -->
+
 <style scoped>
 .home-page { padding-top: 12rpx; }
 .hero { display:flex; align-items:center; justify-content:space-between; padding:22rpx 4rpx 34rpx; }
+.hero-actions { display:flex; align-items:center; flex-shrink:0; }
+.share-logs { margin:0 12rpx; padding:0 14rpx; background:transparent; color:#087d59; font-size:24rpx; font-weight:600; }
 .hero-title { font-size:40rpx; line-height:54rpx; font-weight:700; }.hero-subtitle { margin-top:7rpx; color:#87928d; font-size:24rpx; }
 .language { padding:18rpx 22rpx; border-radius:20rpx; background:#e1f3eb; color:#0c9468; font-size:24rpx; font-weight:650; }
 .unbound-card { display:flex; align-items:center; min-height:142rpx; padding:28rpx; box-sizing:border-box; border:2rpx dashed #b9c8c1; border-radius:26rpx; background:rgba(255,255,255,.7); }

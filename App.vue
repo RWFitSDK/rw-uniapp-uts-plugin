@@ -1,9 +1,15 @@
 <script>
 import { ensureInitialized } from '@/common/rwfit.js'
+// #ifdef MP-WEIXIN
+import { onSdkLog } from '@/uni_modules/rwfit-ble'
+// #endif
 
 export default {
   onLaunch() {
     console.log('RWFIT BLE Demo launched')
+    // #ifdef MP-WEIXIN
+    onSdkLog(log => console.log('[RWFIT][SDK]', log.timestamp, log.type, log.message))
+    // #endif
     ensureInitialized().catch(error => console.error('RWFIT initialize failed', error))
   }
 }

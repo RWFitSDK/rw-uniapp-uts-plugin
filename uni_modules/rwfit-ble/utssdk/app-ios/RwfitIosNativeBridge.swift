@@ -59,10 +59,22 @@ extension DHBpModeSetModel: RwfitTimedModel {}
         NSLog("[RWFIT][iOS][reconnect] %@", message)
     }
 
+    private var sdkLogEnabled = true
+
+    @objc public func setLogEnable(_ enabled: Bool) {
+        sdkLogEnabled = enabled
+        DHBleCentralManager.setLogStatus(enabled)
+    }
+
+    @objc public func sdkLogPath() -> String {
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return "" }
+        return documents.appendingPathComponent("DeviceLog", isDirectory: true).path
+    }
+
     @objc public func initializeSDK() {
         let boundUUID = DHBleCentralManager.currentBindedUUID() ?? ""
         reconnectLog("initialize begin binded=\(DHBleCentralManager.isBinded()) uuid=\(boundUUID) connected=\(DHBleCentralManager.isConnected())")
-        DHBleCentralManager.setLogStatus(true)
+        DHBleCentralManager.setLogStatus(sdkLogEnabled)
         // initWithServiceUuids() can immediately start the native auto-reconnect
         // loop. Install the delegate first so a fast reconnect cannot lose the
         // connected/function-menu callbacks.
